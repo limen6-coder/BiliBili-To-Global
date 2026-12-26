@@ -490,7 +490,8 @@
         return;
       }
       const langChanged = prev && prev.targetLanguage !== nextSettings.targetLanguage;
-      const engineChanged = prev && prev.engine !== nextSettings.engine;
+      const engineChanged = prev && (prev.engine !== nextSettings.engine ||
+        JSON.stringify(prev.packs)!==JSON.stringify(nextSettings.packs) || JSON.stringify(prev.glossary) !== JSON.stringify(nextSettings.glossary));
       const sameVideo = videoIdentity(this.lastUrl) === videoIdentity(location.href);
       if (!sameVideo || langChanged || engineChanged) {
         const previous = sameVideo ? this.currentSubtitleData : null;
@@ -609,6 +610,7 @@
     }
 
     clearVideoCaches() {
+      this.captionRevision = (this.captionRevision || 0) + 1;
       this.prefetchInFlight.clear();
       this.probeMiss = { video: "", at: 0, delay: 0 };
       this.fallbackPending.clear();
@@ -647,7 +649,6 @@
         if (showsOurs && typeof state.original === "string" && state.original.trim()) {
           element.textContent = state.original;
         }
-        element.classList.remove("bte-caption-blur");
         element.style.whiteSpace = state.whiteSpace || "";
         element.style.visibility = state.visibility || "";
         state.hiddenPending = false;
@@ -1781,7 +1782,9 @@
     }
 
     async translateCaptionUnits(cacheKey, payload, lines, priority, engine) {
-      const engineOptions = engine ? { engine, engineOnly: true } : {};
+      const revision = this.captionRevision;
+      const valid = () => this.canRun() && this.currentVideoCacheKey === cacheKey && revision === this.captionRevision;
+      const engineOptions = { ...(engine ? {engine,engineOnly:true} : {}),valid,scope:cacheKey };
       const requestPriority = priority || ((ROOT.SchedulePriority && ROOT.SchedulePriority.CAPTION) || 100);
       if (!lines.length) return;
       const units = this.resolveSentenceUnits(payload, lines).filter(
@@ -1800,7 +1803,7 @@
         });
       }
       let translatedCount = 0;
-      if (this.currentVideoCacheKey !== cacheKey) return;
+      if (!valid()) return;
       const translated = await this.translationManager.translateMany(deduped, {
         area: "captions",
         targetLanguage: this.settings.targetLanguage,
@@ -1809,7 +1812,7 @@
         priority: requestPriority,
         ...engineOptions,
         onPartial: ({ source, translation }) => {
-          if (!translation || this.currentVideoCacheKey !== cacheKey) return;
+          if (!translation || !valid()) return;
           const normalizedSource = normalizeLine(source);
           if (!normalizedSource) return;
           const originalKey = preprocessedToOriginal.get(normalizedSource) || normalizedSource;
@@ -1824,6 +1827,7 @@
           this.schedulePartialRefresh(cacheKey, payload);
         },
       });
+      if (!valid()) return;
       const unresolved = [];
       units.forEach((unit, index) => {
         const translation = translated[index]?.translation || null;
@@ -1851,6 +1855,7 @@
             priority: requestPriority,
             ...engineOptions,
           });
+          if (!valid()) return;
           singles.forEach((line, index) => {
             const translation = retry[index]?.translation || null;
             if (!translation) return;
@@ -2119,15 +2124,17 @@
         new Set(fullLines.filter((part) => this.containsCjkText(part)))
       );
       if (!lines.length) return;
+      const revision = this.captionRevision;
+      const valid = () => this.canRun() && revision === this.captionRevision;
       const task = this.translationManager
         .translateMany(lines, {
-          area: "captions",
+          area: "captions", valid,
           targetLanguage: this.settings?.targetLanguage || "en",
           sourceLanguage: "zh-CN",
           skipKnownTranslated: false,
           priority: this.urgentPriority(),
           onPartial: ({ source, translation }) => {
-            if (!translation || !this.currentSubtitleData) return;
+            if (!valid() || !translation || !this.currentSubtitleData) return;
             const normalizedSource = normalizeLine(source);
             if (!normalizedSource) return;
             this.currentSubtitleData.map.set(normalizedSource, translation);
@@ -2135,6 +2142,7 @@
           },
         })
         .then((result) => {
+          if (!valid()) return;
           if (!this.currentSubtitleData) {
             this.currentSubtitleData = {
               context: null,
@@ -2172,7 +2180,7 @@
           console.warn("BTE caption fallback translation failed:", error);
         })
         .finally(() => {
-          this.fallbackPending.delete(key);
+          if (this.fallbackPending.get(key) === task) this.fallbackPending.delete(key);
         });
       this.fallbackPending.set(key, task);
     }
@@ -2331,7 +2339,6 @@
           state.injected = state.original;
         }
         this.setCaptionWaitingVisibility(element, state, false);
-        element.classList.remove("bte-caption-blur");
         return;
       }
       const shaped = this.keepLineBreakShape(state.original, translated);
@@ -2353,9 +2360,6 @@
         element.textContent = output;
       }
       state.injected = output;
-      const blurLearn = !!(this.settings && this.settings.learn && this.settings.learn.blurCaption) &&
-        (this.settings?.bilingual?.captions || "off") === "off";
-      element.classList.toggle("bte-caption-blur", blurLearn);
     }
 
     applyToActiveSubtitleNodes() {
@@ -2419,13 +2423,6 @@
         .bpx-player-subtitle-wrap, .bilibili-player-video-subtitle {
           text-rendering: optimizeLegibility;
         }
-        .bte-caption-blur {
-          filter: blur(6px);
-          transition: filter .12s ease;
-          cursor: help;
-          pointer-events: auto;
-        }
-        .bte-caption-blur:hover { filter: none; }
       `;
       (document.head || document.documentElement).appendChild(style);
     }

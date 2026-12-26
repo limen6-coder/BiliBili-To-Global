@@ -12,41 +12,8 @@
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "TEXTAREA"]);
   const ATTRS = ["alt", "placeholder", "title", "aria-label", "value"];
   const AREA_PRIORITY = ["comments", "danmaku", "dynamic", "page"];
-  const AREA_SELECTORS = {
-    comments: [
-      "#commentapp",
-      "bili-comments",
-      ".reply-list",
-      ".comment-container",
-      ".comment-list",
-      ".bb-comment",
-      ".reply-content",
-      ".comment-wrap",
-    ],
-    dynamic: [
-      ".bili-dyn",
-      ".bili-dyn-list",
-      ".feed-card",
-      ".recommended-container_floor-aside",
-      ".bili-feed4",
-      ".feed-list",
-    ],
-    danmaku: [
-      ".bpx-player-dm-wrap",
-      ".bpx-player-row-dm-wrap",
-      ".bpx-player-dm-root",
-      ".bpx-player-dm-text",
-      ".bili-player-danmaku",
-      ".danmaku-item",
-      "[class*='danmaku']",
-    ],
-    captions: [
-      ".bpx-player-subtitle-wrap",
-      ".bpx-player-subtitle-panel",
-      ".bpx-player-subtitle-item",
-      ".bilibili-player-video-subtitle",
-    ],
-  };
+  const policy = ROOT.RegionPolicy;
+  const regions = ROOT.Regions;
   const CREATOR_PRIORITY_SELECTORS = [
     ".data-card-name",
     ".data-card-name .name",
@@ -54,27 +21,13 @@
     ".section.video .name",
     ".bcc-row .name",
   ];
-  const FORCED_SPACING_SELECTORS = [
-    ".bpx-player-video-info-dm",
-    ".bpx-player-video-info-watch",
-    ".bpx-player-video-info",
-    ".video-data",
-    ".video-toolbar-left",
-  ];
-  const TIME_CONTAINER_SELECTORS = [
-    "time",
-    ".video-time",
-    ".duration",
-    ".reply-time",
-    ".root-reply-time",
-    ".sub-time",
-    ".bpx-player-ctrl-time",
-    ".bpx-player-ctrl-time-current",
-    ".bpx-player-ctrl-time-duration",
-    "[data-time]",
-    "[class*='timestamp']",
-    "[class*='reply-time']",
-  ];
+  const inlineContainer = [
+    "h1.video-title",".bili-video-card__info--tit a",".bili-video-card__info--tit",
+    ".video-card .title a",".video-card .title",".video-page-card-small .title",
+    ".video-title",".reply-content",".sub-reply-content",".desc-info-text",
+    ".bili-dyn-rich-text",".article-holder p","#contents"
+  ].join(",");
+  const inlineRegions = new Set(["video","home","related","search","comments","replies","description","dynamic","article","collectionTitle"]);
   const TIME_PATTERNS = [
     /^\s*\d{1,2}:\d{2}(\s*\/\s*\d{1,2}:\d{2})?\s*$/,
     /^\s*\d{1,2}:\d{2}:\d{2}\s*$/,
@@ -85,17 +38,7 @@
 
   const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  const TIME_CONTAINER_SELECTOR = TIME_CONTAINER_SELECTORS.join(",");
-  const AREA_COMBINED_SELECTORS = {
-    comments: AREA_SELECTORS.comments.join(","),
-    dynamic: AREA_SELECTORS.dynamic.join(","),
-    danmaku: AREA_SELECTORS.danmaku.join(","),
-    captions: AREA_SELECTORS.captions.join(","),
-  };
-  const AREA_ORDER = ["comments", "dynamic", "danmaku", "captions"];
-  const AREA_RANK = { page: 0, captions: 1, danmaku: 2, dynamic: 3, comments: 4 };
-  const ANY_AREA_SELECTOR = AREA_ORDER.map((area) => AREA_COMBINED_SELECTORS[area]).join(",");
-  const OWNED_SELECTOR = "[data-bte-owned='1']";
+  const OWNED_SELECTOR = "[data-bte-owned],[data-extension-id],[data-extension-root],[data-vscid].vsc-controller,.vsc-controller,.immersive-translate-popup,[id^='immersive-translate'],[id^='__plasmo'],plasmo-csui,[id^='crx-'],[class^='bte-'],[id^='bte-'],[id^='slow-simmer'],[class^='slow-simmer'],[id^='tampermonkey'],[id^='monica-'],[id^='chatgpt-sidebar'],[id^='grammarly'],[data-grammarly-shadow-root],[class*='extension-toolbar'],[class*='extension-sidebar'],[id*='extension-root']";
   const DANMAKU_MIN_GAP_MS = 1000;
   const DANMAKU_MAX_WAIT_MS = 5000;
   const DANMAKU_MAX_BATCH = 60;
@@ -109,51 +52,10 @@
     return v === "false" ? false : null;
   }
 
-  function ownArea(element) {
-    if (!element.matches(ANY_AREA_SELECTOR)) return "page";
-    return AREA_ORDER.find((area) => element.matches(AREA_COMBINED_SELECTORS[area])) || "page";
-  }
-
-  // Bilibili's comments are nested web components; closest() stops at each shadow root.
-  function areaAcrossShadowRoots(element) {
-    let best = "page";
-    let el = element;
-    while (el) {
-      for (const area of AREA_ORDER) {
-        if (AREA_RANK[area] <= AREA_RANK[best]) break;
-        if (el.closest(AREA_COMBINED_SELECTORS[area])) {
-          best = area;
-          break;
-        }
-      }
-      if (best === "comments") return best;
-      const root = el.getRootNode ? el.getRootNode() : null;
-      el = root && root.host ? root.host : null;
-    }
-    return best;
-  }
-
   function isFormControl(el) {
     if (!el || !el.tagName) return false;
     const tag = el.tagName.toUpperCase();
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-  }
-
-  function modeFromSettings(settings, area) {
-    const bilingual = settings && settings.bilingual ? settings.bilingual : {};
-    switch (area) {
-      case "comments":
-        return bilingual.comments || "off";
-      case "dynamic":
-        return bilingual.dynamic || "off";
-      case "danmaku":
-        return bilingual.danmaku || "off";
-      case "captions":
-        return bilingual.captions || "off";
-      case "page":
-      default:
-        return bilingual.page || "off";
-    }
   }
 
   class DomTranslator {
@@ -182,14 +84,18 @@
       this.stylesInjected = false;
       const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
       this.maxNodesPerFlush = cores <= 2 ? 70 : cores <= 4 ? 140 : cores <= 8 ? 200 : 260;
-      this._aheadViewports = cores <= 2 ? 1 : cores <= 4 ? 2 : cores <= 8 ? 3 : 4;
+      this._aheadViewports = 2;
       this._flushDurationSamples = [];
       this.cleanupCounter = 0;
       this.spacingNodes = new Set();
       this.spacingParents = new Set();
       this.iframeOverlays = new Map();
-      this.timestampState = new Map();
-      this.lastTimestampDiscovery = 0;
+      this.revision = 0;
+      this.hoverTicket = 0;
+      this.selection = new ROOT.SelectionTranslator(this);
+      this.titleRequest = 0;
+      this.hoverTimer = null;
+      this.inlineOwners = new WeakMap();
       this.creatorLayoutReady = true;
       this.creatorGateTimer = null;
       this.creatorMutationCounter = 0;
@@ -198,17 +104,15 @@
       this.creatorGateStartedAt = 0;
       this.creatorGateUrl = "";
       this.handleMutations = this.handleMutations.bind(this);
-      this.handleHover = this.handleHover.bind(this);
+      this.queueHover = this.queueHover.bind(this);
       this.hideHoverTip = this.hideHoverTip.bind(this);
       this.hoverTip = null;
       this.hoverBound = false;
-      this.hoverPending = new WeakSet();
       this.titleObserver = null;
       this.titleOriginal = "";
       this.titleInjected = "";
       this.walkTraits = null;
       this.creatorRoute = undefined;
-      this.fitWrapped = new Set();
       this.pageWork = 0;
       this.rescanWorkSeen = 0;
       this.rescanIdle = 0;
@@ -227,23 +131,60 @@
     }
 
     updateSettings(nextSettings) {
-      const prevLanguage = this.settings && this.settings.targetLanguage;
+      const old = this.settings;
       this.settings = nextSettings;
-      if (!this.settings.enabled || this.isRouteExcluded()) {
+      if (!nextSettings.enabled || this.isRouteExcluded()) {
         this.stop({ restore: true });
         return;
       }
-      if (!this.running) {
-        this.start();
+      if (!this.running) return this.start();
+      this.syncHoverBinding();
+      const contentKeys = ["targetLanguage","engine","glossary","packs","strictCreatorMode",
+        "deepl","microsoft","youdao","papago","baidu","preferredEngines"];
+      if (old?.learn?.properNouns!==nextSettings.learn?.properNouns || contentKeys.some(k => JSON.stringify(old?.[k]) !== JSON.stringify(nextSettings[k]))) {
+        this.resetTranslation();
         return;
       }
-      this.syncHoverBinding();
-      if (!this.settings?.learn?.fitText) this.clearOverflowFit();
+      const changed = new Set(regions.keys.filter(k => {
+        const group = regions.family(k);
+        return old.regions[k] !== nextSettings.regions[k] ||
+          (nextSettings.regions[k] === "both" && old.bilingual[group] !== nextSettings.bilingual[group]);
+      }));
+      if (changed.size) this.resetTranslation(changed);
+    }
+
+    routeChanged(settings) {
+      if (!this.running) return this.updateSettings(settings);
       this.beginCreatorLayoutGate();
-      if (prevLanguage && prevLanguage !== this.settings.targetLanguage) {
-        this.retranslateFromSavedOriginals();
-      }
+      this.resetTranslation();
+    }
+
+    resetTranslation(changed) {
+      this.clearSuggestions();
+      this.selection.close();
+      this.cancelPreview?.();
+      this.revision++;
+      this.hideHoverTip();
+      this.textJobs.length = this.attrJobs.length = this.danmakuJobs.length = 0;
+      this.restoreOriginals(changed);
       this.queueFullRescan();
+      this.translatePageTitle();
+    }
+
+    modeFor(key) {
+      const mode = this.settings.regions[key];
+      if (mode === "translated" || mode === "compare") return "off";
+      if (mode !== "both") return null;
+      return this.settings.bilingual?.[regions.family(key)] === "sideBySide" ? "sideBySide" : "stacked";
+    }
+
+    regionFor(el, text, attr) {
+      const key = this.elementTraits(el).region;
+      if(key==="suggestions" || key==="ads")return key;
+      if(/^(?:订阅合集|已订阅合集|取消订阅合集|订阅本合集|收藏合集)$/.test(text.trim()) &&
+        el.closest("button,[role=button],.video-pod__header,.video-pod__subscribe,.subscribe-btn,.subscribe,.collection-btn,[class*='subscribe-btn'],[class*='subscribeBtn']"))return "other";
+      if(el.matches("button,[role=button],.toggle-btn,.desc-info-btn") && ["comments","replies","description"].includes(key))return "other";
+      return this.isCreatorRoute() ? "creatorPages" : policy.refine(key, text, attr, el);
     }
 
     // A better translation became available for this text (an official name): show it.
@@ -254,84 +195,6 @@
         state.lastSource = "";
         this.processTextNode(node);
       });
-    }
-
-    retranslateFromSavedOriginals() {
-      if (!this.canRun()) return;
-      const language = this.settings.targetLanguage;
-      this.textState.forEach((state, node) => {
-        if (!node || !node.isConnected || !node.parentElement) return;
-        const source = (state.original || "").trim();
-        if (!source) return;
-        if (this.shouldSkipElement(node.parentElement)) return;
-        const area = this.detectArea(node.parentElement);
-        if (!this.isAreaEnabled(area) || area === "captions") return;
-        if (this.shouldSkipText(source, node.parentElement)) return;
-        const mode = modeFromSettings(this.settings, area);
-        const titleCase = this.isLikelyTagElement(node.parentElement);
-        if (
-          state.lastSource === source &&
-          state.lastLanguage === language &&
-          state.lastMode === mode &&
-          this.isStateApplied(node, state, mode)
-        ) {
-          return;
-        }
-        state.inflightSig = "";
-        {
-          const relative = this.localizeRelativeTime(source);
-          if (relative) {
-            this.applyTextMode(node, state, source, relative, mode);
-            state.lastSource = source; state.lastLanguage = language; state.lastMode = mode;
-            this.recordSpacingParent(node);
-            return;
-          }
-        }
-        const quick = this.translationManager.peekCached(source, { targetLanguage: language, area, titleCase });
-        if (quick.translation) {
-          this.applyTextMode(node, state, source, quick.translation, mode);
-          state.lastSource = source; state.lastLanguage = language; state.lastMode = mode;
-          this.recordSpacingParent(node);
-          return;
-        }
-        if (quick.fromCache && !quick.translation) {
-          this.removeBilingualNode(state);
-          if (state.applied && node.nodeValue !== state.original) node.nodeValue = state.original;
-          state.applied = false; state.injectedValue = "";
-          state.lastSource = source; state.lastLanguage = language; state.lastMode = mode;
-          return;
-        }
-        state.requestId = (state.requestId || 0) + 1;
-        state.inflightSig = `${language}::${mode}::${source}`;
-        this.textJobs.push({
-          node, area, mode, source, language, titleCase,
-          priority: this.getPriorityBucket(node.parentElement), requestId: state.requestId,
-        });
-      });
-      this.attrState.forEach((bucket, element) => {
-        if (!element || !element.isConnected || this.shouldSkipElement(element)) return;
-        const area = this.detectArea(element);
-        if (!this.isAreaEnabled(area)) return;
-        const titleCase = this.isLikelyTagElement(element);
-        ATTRS.forEach((attr) => {
-          const source = bucket.original[attr];
-          if (!source || this.shouldSkipText(source, element)) return;
-          if (bucket.lastSource[attr] === source && bucket.lastLanguage[attr] === language && bucket.applied[attr]) return;
-          const quick = this.translationManager.peekCached(source, { targetLanguage: language, area, titleCase });
-          if (quick.translation) {
-            if (element.getAttribute(attr) !== quick.translation) element.setAttribute(attr, quick.translation);
-            bucket.applied[attr] = quick.translation; bucket.lastSource[attr] = source; bucket.lastLanguage[attr] = language;
-            return;
-          }
-          bucket.requestIds[attr] = (bucket.requestIds[attr] || 0) + 1;
-          bucket.inflight[attr] = `${language}::${source}`;
-          this.attrJobs.push({
-            element, attr, area, source, language, titleCase,
-            priority: this.getPriorityBucket(element), requestId: bucket.requestIds[attr],
-          });
-        });
-      });
-      this.dispatchTranslations();
     }
 
     queueFullRescan() {
@@ -499,7 +362,7 @@
           return;
         }
         const rect = element.getBoundingClientRect();
-        if (rect.bottom >= -vh && rect.top <= vh + aheadPx) {
+        if ((rect.width || rect.height) && rect.bottom >= -vh && rect.top <= vh + aheadPx) {
           this.unobserveLazy(element);
           this.queueNode(element);
         }
@@ -515,65 +378,100 @@
       this.lazyElements.delete(element);
     }
 
-    queueOverflowFit(element) {
-      if (!element || element.nodeType !== Node.ELEMENT_NODE) return;
-      if (!this.settings?.learn?.fitText) return;
-      if (!this._fitQueue) this._fitQueue = new Set();
-      this._fitQueue.add(element);
-      if (this._fitScheduled) return;
-      this._fitScheduled = true;
-      const run = () => {
-        this._fitScheduled = false;
-        const queue = this._fitQueue;
-        this._fitQueue = new Set();
-        if (!this.canRun()) return;
-        queue.forEach((el) => this.applyOverflowFit(el));
-      };
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-      else setTimeout(run, 16);
+    previewBox(el,text,side) {
+      const box=document.createElement("div");
+      box.dataset.bteOwned="1";box.className="bte-preview";box.textContent=text;
+      (document.fullscreenElement||document.body).appendChild(box);
+      const r=el.getBoundingClientRect();
+      box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-4,side?r.right+5:r.left))+"px";
+      box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-4,side?r.top:r.top-box.offsetHeight-6))+"px";
+      return box;
     }
 
-    applyOverflowFit(el) {
-      if (!el || !el.isConnected) return;
-      if (this.fitWrapped.has(el)) {
-        el.classList.remove("bte-fit-wrap");
-        this.fitWrapped.delete(el);
-      }
-      if (!this.settings?.learn?.fitText) return;
-      if (!el.clientWidth) return;
-      if (el.scrollWidth <= el.clientWidth + 1) return;
-      let style = null;
-      try {
-        style = window.getComputedStyle(el);
-      } catch (_error) {
-        return;
-      }
-      const clipped =
-        style.textOverflow === "ellipsis" ||
-        style.overflowX === "hidden" ||
-        style.whiteSpace === "nowrap";
-      if (!clipped) return;
-      el.classList.add("bte-fit-wrap");
-      this.fitWrapped.add(el);
+    bindInput(active) {
+      this.cancelPreview?.();
+      this.inputHooks?.abort();
+      if(!active)return;
+      const hooks=this.inputHooks=new AbortController();
+      const options={capture:true,signal:hooks.signal};
+      let timer,box,serial=0;
+      const cancel=this.cancelPreview=()=>{serial++;clearTimeout(timer);box?.remove();};
+      for(const name of ["scroll","focusout","compositionstart","submit"])document.addEventListener(name,cancel,options);
+      document.addEventListener("input",event=>{
+        cancel();
+        const el=event.composedPath()[0];
+        if(!event.isTrusted||event.isComposing||!el?.matches||event.composedPath().some(n=>n.matches?.(OWNED_SELECTOR)))return;
+        if(!el.matches("input.nav-search-input,input.search-input,input[type=search],input.bpx-player-dm-input,textarea.reply-box-textarea,.reply-box-warp [contenteditable=true],.reply-box textarea,bili-comment-box textarea,[contenteditable=true]"))return;
+        if(el.isContentEditable && !el.closest(".reply-box,.reply-box-warp,.comment-input") && !el.getRootNode().host?.matches("bili-comment-box,bili-comment-rich-textarea,bili-comment-textarea"))return;
+        if(el.matches("input") && !["search","text"].includes(el.type) || /pass|secret|otp|credit|card|token|email|tel/i.test([el.name,el.id,el.autocomplete].join(" ")))return;
+        const read=()=>String(el.value??el.innerText??"").trim();
+        const text=read(), ticket=serial;
+        if(!text||text.length>800||!/[㐀-鿿]/.test(text))return;
+        const valid=()=>serial===ticket && el.isConnected && read()===text && this.canRun();
+        timer=setTimeout(async()=>{
+          if(!valid())return;
+          const [out]=await this.translationManager.translateMany([text],{area:"inputPreview",region:"inputPreview",valid,scope:ticket,priority:30}).catch(()=>[]);
+          if(valid()&&out?.translation)box=this.previewBox(el,out.translation,false);
+        },650);
+      },options);
     }
 
-    clearOverflowFit() {
-      this.fitWrapped.forEach((el) => el.classList.remove("bte-fit-wrap"));
-      this.fitWrapped.clear();
+    clearSuggestions(){
+      this.suggestions?.forEach(entry=>entry.box?.remove());
+      this.suggestions?.clear();
+      this.suggestionHooks?.abort();this.suggestionHooks=null;
+    }
+    cleanSuggestions(){
+      this.suggestions?.forEach((entry,el)=>{
+        if(!el.isConnected||el.textContent.trim()!==entry.text||!el.getClientRects().length){
+          this.suggestions.delete(el);entry.box?.remove();
+        }
+      });
+    }
+    activeSearch() {
+      const field=document.activeElement;
+      return !!(field?.matches?.("input.nav-search-input,input.search-input,input[type=search],.bili-header input[type=text],.search-input input") && field.value.trim());
+    }
+    previewSuggestion(el){
+      if(!this.activeSearch() || this.settings.regions.suggestions!=="translated" || el.closest(".trending-item,.histories,.search-history-item,.trending,.hot-search"))return;
+      const row=el.closest(".suggest-item,.suggestion-item,.trending-item,.suggest-item-wrap,li,[role=option]")||el;
+      const text=row.textContent.trim();
+      if(!text||text.length>180||this.shouldSkipText(text,row)||!row.getClientRects().length)return;
+      this.suggestions ||= new Map();
+      if(!this.suggestionHooks){
+        const hooks=this.suggestionHooks=new AbortController();
+        const clear=()=>this.clearSuggestions();
+        for(const name of ["scroll","resize","input","focusout"])window.addEventListener(name,clear,{capture:true,signal:hooks.signal});
+      }
+      const prev=this.suggestions.get(row);
+      if(prev?.text===text)return;
+      prev?.box?.remove();
+      const entry={text};
+      this.suggestions.set(row,entry);
+      const valid=()=>this.activeSearch() && this.suggestions.get(row)===entry && row.isConnected && row.textContent.trim()===text && !!row.getClientRects().length;
+      setTimeout(async()=>{
+        if(!valid())return;
+        const [out]=await this.translationManager.translateMany([text],{area:"page",region:"suggestions",targetLanguage:this.targetLocale(),valid}).catch(()=>[]);
+        if(valid()&&out?.translation)entry.box=this.previewBox(row,out.translation,true);
+      },160);
     }
 
     syncHoverBinding() {
-      const want = !!(this.settings && this.settings.learn && this.settings.learn.hoverTranslate);
+      this.selection.bind(this.settings.selectionEnabled);
+      this.bindInput(this.settings.regions.inputPreview==="translated");
+      const want = Object.values(this.settings.regions).includes("both") || Object.values(this.settings.regions).includes("compare") || Object.values(this.settings.regions).includes("hover");
       if (want && !this.hoverBound) {
-        document.addEventListener("mouseover", this.handleHover, { passive: true, capture: true });
+        document.addEventListener("mouseover", this.queueHover, { passive: true, capture: true });
         document.addEventListener("scroll", this.hideHoverTip, { passive: true, capture: true });
         document.addEventListener("mouseout", this.hideHoverTip, { passive: true, capture: true });
         this.hoverBound = true;
+        this.observers.forEach((_,root)=>this.shadowHover(root,true));
       } else if (!want && this.hoverBound) {
-        document.removeEventListener("mouseover", this.handleHover, { capture: true });
+        document.removeEventListener("mouseover", this.queueHover, { capture: true });
         document.removeEventListener("scroll", this.hideHoverTip, { capture: true });
         document.removeEventListener("mouseout", this.hideHoverTip, { capture: true });
         this.hoverBound = false;
+        this.observers.forEach((_,root)=>this.shadowHover(root,false));
       }
       if (!want && this.hoverTip) {
         this.hoverTip.remove();
@@ -582,31 +480,151 @@
       }
     }
 
-    // Translated text shows its Chinese original; Chinese text gets translated.
+    // Hover-only never mutates page text, and an old response cannot reopen a dismissed tooltip.
+    shadowHover(root,enable){
+      if(!root?.host)return;
+      // Moving between siblings in one shadow tree can be invisible to document.
+      const bind=enable?"addEventListener":"removeEventListener";
+      root[bind]("mouseover",this.queueHover,true);
+      root[bind]("mouseout",this.hideHoverTip,true);
+      root[bind]("scroll",this.hideHoverTip,true);
+    }
+
+    async hoverComment(el,area){
+      const root=el.closest(".reply-content,.sub-reply-content,.comment-content,.bili-rich-text,#contents,bili-rich-text") || el;
+      if(root.matches?.("bili-comments,bili-comment-thread-renderer,bili-comment-replies-renderer,.reply-list,.sub-reply-list,.comment-list,.comment-container,#commentapp"))return;
+      const tree=root.shadowRoot || root;
+      const walker=document.createTreeWalker(tree,NodeFilter.SHOW_TEXT);
+      const mode=this.settings.regions[area],parts=[],seen=new Set(),snapshot=[];
+      for(let i=0;i<256;i++){
+        const node=walker.nextNode();if(!node)break;
+        const parent=node.parentElement;
+        if(!parent || this.shouldSkipElement(parent) || this.elementTraits(parent).region!==area)continue;
+        const head=this.inlineOwners.get(node)||node;
+        const state=this.textState.get(head);
+        snapshot.push([node,node.nodeValue]);
+        if(seen.has(head))continue;
+        seen.add(head);
+        if(mode==="compare"){
+          if(state?.applied && state.region===area && head.nodeValue===state.injectedValue)
+            parts.push(state.bundle?.source || state.original);
+        }else parts.push(node.nodeValue);
+      }
+      const source=parts.join("").trim();
+      if(!source)return;
+      if(mode==="compare")return this.showHoverTip(root,source);
+      if(this.shouldSkipText(source,root))return;
+      const ticket=this.hoverTicket;
+      const valid=()=>this.canRun() && ticket===this.hoverTicket && root.isConnected &&
+        this.settings.regions[area]===mode && snapshot.every(([n,v])=>n.isConnected && n.nodeValue===v && tree.contains(n));
+      try{
+        const [out]=await this.translationManager.translateMany([source],{
+          region:area,area:"comments",priority:30,targetLanguage:this.targetLocale(),valid,scope:ticket
+        });
+        if(valid() && out?.translation)this.showHoverTip(root,out.translation);
+      }catch(error){if(valid())console.warn("BTE comment hover",error);}
+    }
+
+    queueHover(event) {
+      // composedPath() is empty after dispatch. Keep the actual inner target.
+      const target=event.composedPath?.()[0] || event.target;
+      if(!target || this.lastOver===event)return;
+      this.lastOver=event;
+      clearTimeout(this.leaveTimer);
+      clearTimeout(this.hoverTimer);
+      const ticket=++this.hoverTicket;
+      this.hoverTimer=setTimeout(()=>{
+        if(this.hoverBound && ticket===this.hoverTicket && target.isConnected)this.handleHover({target});
+      },350);
+    }
+
     handleHover(event) {
-      if (!this.canRun()) return;
-      if (!this.settings?.learn?.hoverTranslate) return;
-      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
-      const el = path[0] && path[0].nodeType === Node.ELEMENT_NODE ? path[0] : event.target;
-      if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
-      if (this.hoverTip && (el === this.hoverTip || this.hoverTip.contains(el))) return;
-      const original = this.originalShownFor(el);
-      if (original) {
-        this.showHoverTip(el, original);
-        return;
+      const target=event.composedPath?.()[0]||event.target;
+      if(this.hoverTipFor && !this.hoverTipFor.contains(target) && target?.closest?.(".user-card,.bili-user-profile-view,.user-card-wrap,.bili-popover") && !target.closest(".username,.user-name,.up-name,#user-name,.nickname") ) {
+        clearTimeout(this.leaveTimer); return;
       }
       this.hideHoverTip();
-      if (this.hoverPending.has(el)) return;
-      if (this.shouldSkipElement(el)) return;
-      if (el.childElementCount > 0) return;
-      const textNode = Array.from(el.childNodes).find((n) => n.nodeType === Node.TEXT_NODE && /[一-鿿]/.test(n.nodeValue || ""));
-      if (!textNode) return;
-      this.hoverPending.add(el);
-      this.processTextNode(textNode, { force: true });
-      this.dispatchTranslations();
+      if (!this.canRun()) return;
+      let el = event.composedPath?.()[0] || event.target;
+      if(!el?.closest || this.elementTraits(el).owned)return;
+      const section=this.elementTraits(el).region;
+      if(["comments","replies"].includes(section) && ["hover","compare"].includes(this.settings.regions[section])){
+        if(this.shouldSkipElement(el))return;
+        return this.hoverComment(el,section);
+      }
+      const card=el.closest(".bili-video-card,.video-page-card-small,.feed-card,.video-card");
+      if(card && !el.textContent.trim() && el.matches("a,.cover-mask,.mask")) el=card.querySelector(".bili-video-card__info--tit,.title,h3")||el;
+      // Match the owning text node even when the event lands on a badge or a nested link.
+      const identity=el.closest(".user-name,.username,.user-name-text,.nickname,.up-name,#user-name,.bili-video-card__info--author,bili-comment-user-info");
+      const root=identity || el;
+      const area=this.elementTraits(root).region;
+      if(this.settings.regions[area]==="compare"){
+        const walker=document.createTreeWalker(root.shadowRoot||root,NodeFilter.SHOW_TEXT);
+        for(let i=0;i<48;i++){
+          const text=walker.nextNode();if(!text)break;
+          const st=this.textState.get(this.inlineOwners.get(text)||text);
+          if(st?.region===area && st.applied && st.lastMode==="off" && (st.bundle || st.injectedValue===text.nodeValue)){
+            el=text.parentElement;break;
+          }
+        }
+      }
+      const nested=el.querySelector?.("span,em,strong,b,mark");
+      if(nested && !Array.from(el.childNodes).some(n=>n.nodeType===3&&n.nodeValue.trim()) &&
+         this.elementTraits(nested).region===this.elementTraits(el).region)el=nested;
+      const node=Array.from(el.childNodes).find(n=>n.nodeType===3 && this.textState.has(this.inlineOwners.get(n)||n));
+      const state=this.textState.get(this.inlineOwners.get(node)||node);
+      if(state?.applied && state.widthObserver && state.injectedValue.trim()!==state.translation)
+        return this.showHoverTip(el,state.translation);
+      if(state?.applied && state.lastMode!=="off") {
+        const parent=state.bundle?.root||el;
+        if([parent,parent.parentElement,parent.parentElement?.parentElement].some(n=>n && (n.scrollHeight>n.clientHeight+1 || n.scrollWidth>n.clientWidth+1) && n.clientHeight>0))
+          return this.showHoverTip(parent,state.lastSource+"\n"+state.translation);
+      }
+      if (el?.nodeType !== Node.ELEMENT_NODE) return;
+      const traits = this.elementTraits(el);
+      if (traits.owned || traits.editable || SKIP_TAGS.has(el.tagName)) return;
+      const original = this.settings.regions[state?.region || this.regionFor(el,el.textContent)]==="compare" && (state?.bundle?.source || (state?.applied && state.lastSource) || this.originalShownFor(el));
+      if (original) {
+        const box=el.closest("h1,h3,.title,.video-title,.bili-video-card__info--tit")||el;
+        const clipped=[el,box].some(n=>n.clientWidth && (n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1));
+        return this.showHoverTip(el,clipped ? (state?.translation||el.textContent)+"\n"+original : original);
+      }
+      const bucket=this.attrState.get(el);
+      for(const attr of ["title","aria-label","alt","placeholder"]){
+        if(bucket?.applied[attr] && this.settings.regions[bucket.regions[attr]]==="compare" &&
+           el.getAttribute(attr)===bucket.applied[attr])return this.showHoverTip(el,bucket.original[attr]);
+      }
+      const candidates = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE)
+        .map(n => [n.nodeValue.trim(), null]);
+      for (const attr of ["title","aria-label","alt"]) {
+        const value = el.getAttribute(attr);
+        if (value) candidates.push([value, attr]);
+      }
+      for (const [text, attr] of candidates) {
+        const key = this.regionFor(el, text, attr);
+        if (this.settings.regions[key] !== "hover" || !text) continue;
+        const local = this.localTime(key, text);
+        if (!local && this.shouldSkipText(text, el)) continue;
+        const ticket = this.hoverTicket;
+        (async () => {
+          if (!el.isConnected || this.hoverTicket !== ticket) return;
+          try {
+            const translated = local || (await this.translationManager.translateMany([text], {
+              targetLanguage:this.targetLocale(), area:regions.family(key), priority:30, region:key, scope:ticket,
+              valid: () => this.hoverTicket === ticket && el.isConnected,
+            }))[0]?.translation;
+            const live = attr ? el.getAttribute(attr) === text : [...el.childNodes].some(n => n.nodeValue?.trim() === text);
+            if (live && el.isConnected && translated && this.hoverTicket === ticket) this.showHoverTip(el, translated);
+          } catch (error) { console.warn("BTE hover", error); }
+        })();
+        return;
+      }
     }
 
     originalShownFor(el) {
+      const owner = this.inlineOwners.get(el.firstChild);
+      const group = this.textState.get(owner);
+      if (group?.applied && group.lastMode === "off" && group.bundle) return group.bundle.source;
       const parts = [];
       el.childNodes.forEach((n) => {
         if (n.nodeType !== Node.TEXT_NODE) return;
@@ -625,6 +643,11 @@
         this.hoverTip = tip;
       }
       const tip = this.hoverTip;
+      const title=el.closest("[title]");
+      if(title?.title && !this.nativeTitle){
+        this.nativeTitle=[title,title.title];
+        title.setAttribute("title","");
+      }
       // In fullscreen only the fullscreen element is drawn.
       const host = document.fullscreenElement || document.body || document.documentElement;
       if (tip.parentNode !== host) host.appendChild(tip);
@@ -634,12 +657,24 @@
       const rect = el.getBoundingClientRect();
       const vw = window.innerWidth || 1024;
       tip.style.left = `${Math.max(6, Math.min(rect.left, vw - 330))}px`;
-      tip.style.top = rect.bottom + 44 > (window.innerHeight || 800) ? `${Math.max(6, rect.top - 38)}px` : `${rect.bottom + 6}px`;
-      tip.style.display = "block";
+      tip.style.display="block";
+      const above=rect.top-tip.offsetHeight-8;
+      tip.style.top=(above>=6 && (["username","uploader"].includes(this.regionFor(el,"")) || rect.bottom+tip.offsetHeight+6>innerHeight)
+        ? above : Math.max(6,Math.min(rect.bottom+6,innerHeight-tip.offsetHeight-6)))+"px";
     }
 
     hideHoverTip(event) {
-      if (event && event.type === "mouseout" && event.relatedTarget) return;
+      clearTimeout(this.leaveTimer);
+      if(event?.type==="mouseout" && this.hoverTipFor && ["username","uploader"].includes(this.regionFor(this.hoverTipFor,"")) && event.relatedTarget){
+        this.leaveTimer=setTimeout(()=>this.hideHoverTip(),450);return;
+      }
+      if(this.nativeTitle){
+        const [el,title]=this.nativeTitle;this.nativeTitle=null;
+        if(el.getAttribute("title")==="")el.title=title;
+      }
+      this.lastOver=null;
+      this.hoverTicket++;
+      clearTimeout(this.hoverTimer);
       this.hoverTipFor = null;
       if (this.hoverTip) this.hoverTip.style.display = "none";
     }
@@ -660,7 +695,12 @@
     stop(options) {
       const restore = !!options?.restore;
       this.running = false;
-      this.observers.forEach((observer) => observer.disconnect());
+      this.clearSuggestions();
+      this.selection.bind(false);
+      this.bindInput(false);
+      this.revision++;
+      this.hideHoverTip();
+      this.observers.forEach((observer,root) => {this.shadowHover(root,false);observer.disconnect();});
       this.observers.clear();
       this.observedRoots = new WeakSet();
       if (this.lazyObserver) {
@@ -670,16 +710,16 @@
       this.lazyObserved = new WeakSet();
       this.lazyElements.clear();
       if (this.hoverBound) {
-        document.removeEventListener("mouseover", this.handleHover, { capture: true });
+        document.removeEventListener("mouseover", this.queueHover, { capture: true });
         document.removeEventListener("scroll", this.hideHoverTip, { capture: true });
         document.removeEventListener("mouseout", this.hideHoverTip, { capture: true });
         this.hoverBound = false;
+        this.observers.forEach((_,root)=>this.shadowHover(root,false));
       }
       if (this.hoverTip) {
         this.hoverTip.remove();
         this.hoverTip = null;
       }
-      this.hoverPending = new WeakSet();
       this.pendingNodes.clear();
       this.flushScheduled = false;
       this.dispatchPending = false;
@@ -706,19 +746,17 @@
         this.titleObserver = null;
       }
       if (restore) {
-        this.clearOverflowFit();
         this.restoreOriginals();
-      } else {
-        this.timestampState.clear();
       }
     }
 
-    restoreOriginals() {
-      if (this.titleOriginal && document.title === this.titleInjected) {
-        document.title = this.titleOriginal;
+    restoreOriginals(changed) {
+      this.titleRequest++;
+      if (!changed || changed.has("tab")) {
+        if (this.titleOriginal && document.title === this.titleInjected) document.title = this.titleOriginal;
+        this.titleOriginal = "";
+        this.titleInjected = "";
       }
-      this.titleOriginal = "";
-      this.titleInjected = "";
       this.spacingNodes.forEach((node) => {
         if (node && node.isConnected) {
           node.remove();
@@ -732,58 +770,57 @@
         }
       });
       this.iframeOverlays.clear();
-      this.timestampState.forEach((state, element) => {
-        if (!element || !element.isConnected) return;
-        if (state.original && element.textContent === state.applied) {
-          element.textContent = state.original;
-        }
-      });
-      this.timestampState.clear();
+      // A single toggle must not flash unrelated text or bill the provider for it again.
       this.textState.forEach((state, node) => {
-        if (!node || !node.isConnected) return;
-        if (state.extraNode && state.extraNode.isConnected) {
-          state.extraNode.remove();
+        if (changed && state.applied && !changed.has(state.region) && node.isConnected) {
+          if (!state.bundle) this.recordSpacingParent(node);
+          return;
         }
-        if (typeof state.original === "string") {
-          node.nodeValue = state.original;
-        }
-        state.applied = false;
-        state.injectedValue = "";
-        state.translation = null;
-        state.inflightSig = "";
-        state.lastSource = "";
-        state.lastLanguage = "";
-        state.lastMode = "";
+        this.restoreText(node,state);
+        this.textState.delete(node);
       });
       this.attrState.forEach((bucket, element) => {
-        if (!element || !element.isConnected) return;
-        const originals = bucket.original || {};
-        Object.keys(originals).forEach((attr) => {
-          if (originals[attr] !== undefined) {
-            element.setAttribute(attr, originals[attr]);
+        if (changed && element.isConnected) {
+          bucket.inflight = {};
+          for (const attr of Object.keys(bucket.applied)) {
+            if (!bucket.applied[attr] || !changed.has(bucket.regions[attr])) continue;
+            if (element.getAttribute(attr) === bucket.applied[attr]) element.setAttribute(attr, bucket.original[attr]);
+            bucket.applied[attr] = "";
           }
-        });
-        bucket.applied = {};
-        bucket.inflight = {};
-        bucket.lastSource = {};
-        bucket.lastLanguage = {};
+          return;
+        }
+        for (const attr of Object.keys(bucket.applied)) {
+          if (bucket.applied[attr] && element.getAttribute(attr) === bucket.applied[attr]) {
+            element.setAttribute(attr, bucket.original[attr]);
+          }
+        }
+        this.attrState.delete(element);
       });
     }
 
+    restoreText(node, state) {
+      this.removeBilingualNode(state);
+      if (state.bundle) {
+        for (const part of state.bundle.parts) {
+          this.inlineOwners.delete(part.node);
+          if (part.node.nodeValue === part.rendered) part.node.nodeValue = part.raw;
+        }
+        state.bundle = null;
+      } else if (state.applied && node.nodeValue === state.injectedValue) node.nodeValue = state.original;
+      state.requestId++;
+      state.applied = false;
+      state.widthObserver?.disconnect();
+      state.injectedValue = state.inflightSig = state.lastSource = "";
+    }
+
     startCommentsPoll() {
-      if (this.commentPoll) {
-        clearInterval(this.commentPoll);
-      }
+      // Watch for a late shadow root. Observers handle messages inside a known tree.
+      clearInterval(this.commentPoll);
       this.commentPoll = setInterval(() => {
         if (!this.canRun() || document.hidden) return;
-        const app = document.getElementById("commentapp");
-        const biliComments = app ? app.querySelector("bili-comments") : null;
-        if (!biliComments) return;
-        const root = biliComments.shadowRoot || biliComments;
-        this.observeRoot(root);
-        this.queueNode(root);
-        this.scanTimestamps();
-      }, 250);
+        const root = document.querySelector("bili-comments")?.shadowRoot;
+        if (root && !this.observedRoots.has(root)) this.observeRoot(root);
+      }, 1200);
     }
 
     startRescanPoll() {
@@ -810,7 +847,7 @@
         if (biliComments) {
           this.queueNode(biliComments.shadowRoot || biliComments);
         }
-        this.scanTimestamps();
+
       };
       schedule();
     }
@@ -829,7 +866,7 @@
       this.titleObserver = new MutationObserver(() => {
         if (!this.canRun()) return;
         const current = document.title;
-        if (current === this.titleInjected) return;
+        if (current === this.titleInjected || current === this.titleOriginal) return;
         this.titleOriginal = current;
         this.titleInjected = "";
         this.translatePageTitle();
@@ -839,7 +876,7 @@
 
     translatePageTitle() {
       if (!this.canRun()) return;
-      if (!this.settings?.areas?.page) return;
+      if (this.settings.regions.tab !== "translated") return;
       if (!this.titleOriginal) {
         const current = document.title;
         if (!current || !current.trim()) return;
@@ -848,13 +885,15 @@
       const source = this.titleOriginal;
       if (!source || !source.trim()) return;
       if (document.title === this.titleInjected && this.titleInjected) return;
+      const request = ++this.titleRequest;
       this.translationManager
-        .translate(source, {
+        .translateMany([source], {
+          valid: () => request === this.titleRequest && this.canRun() && document.title === source,
           targetLanguage: this.settings?.targetLanguage || "en",
-          area: "page",
+          area: "page", region:"tab", scope:request,
         })
-        .then((result) => {
-          if (!this.running) return;
+        .then(([result]) => {
+          if (!this.canRun() || request !== this.titleRequest || document.title !== source) return;
           const translated = result?.translation || null;
           if (!translated || translated === source) return;
           this.titleInjected = translated;
@@ -866,6 +905,7 @@
     observeRoot(root) {
       if (!root || this.observedRoots.has(root)) return;
       this.observedRoots.add(root);
+      if(this.hoverBound)this.shadowHover(root,true);
       this.pageWork += 1;
       const observer = new MutationObserver(this.handleMutations);
       observer.observe(root, OBSERVER_CONFIG);
@@ -882,6 +922,7 @@
         });
       }
       if (!this.canRun()) return;
+      this.cleanSuggestions();
       mutations.forEach((mutation) => {
         if (mutation.type === "childList") {
           mutation.addedNodes.forEach((node) => {
@@ -965,81 +1006,8 @@
       app.querySelectorAll("iframe").forEach((frame) => this.observeIFrame(frame));
     }
 
-    observeIFrame(iframe) {
-      if (!iframe) return;
-      this.ensureIFrameAllowTranslator(iframe);
-      try {
-        const doc = iframe.contentDocument;
-        const body = doc?.body;
-        if (body) {
-          this.observeRoot(body);
-          this.queueNode(body);
-          this.removeIframeOverlay(iframe);
-        }
-      } catch (_error) {
-        this.applyIframeOverlayFallback(iframe);
-      }
-    }
-
-    ensureIFrameAllowTranslator(_iframe) {
-    }
-
-    removeIframeOverlay(iframe) {
-      const overlay = this.iframeOverlays.get(iframe);
-      if (overlay && overlay.isConnected) {
-        overlay.remove();
-      }
-      this.iframeOverlays.delete(iframe);
-    }
-
-    applyIframeOverlayFallback(iframe) {
-      if (!iframe || !iframe.isConnected) return;
-      if (this.iframeOverlays.has(iframe)) return;
-      const parent = iframe.parentElement;
-      if (!parent) return;
-      const host = (() => {
-        try {
-          return new URL(iframe.src || "").hostname || "";
-        } catch (_error) {
-          return "";
-        }
-      })();
-      const labelRaw = iframe.getAttribute("title") || iframe.getAttribute("aria-label") || host || "Embedded content";
-      const label = String(labelRaw || "").trim();
-      if (!label) return;
-      const overlay = document.createElement("div");
-      overlay.setAttribute("data-bte-owned", "1");
-      overlay.style.position = "absolute";
-      overlay.style.left = "8px";
-      overlay.style.top = "8px";
-      overlay.style.padding = "4px 6px";
-      overlay.style.background = "rgba(0,0,0,0.42)";
-      overlay.style.color = "#fff";
-      overlay.style.fontSize = "12px";
-      overlay.style.borderRadius = "6px";
-      overlay.style.pointerEvents = "none";
-      overlay.style.zIndex = "2147483646";
-      overlay.textContent = label;
-      const computedParentPos = window.getComputedStyle(parent).position;
-      if (!computedParentPos || computedParentPos === "static") {
-        parent.style.position = "relative";
-      }
-      parent.appendChild(overlay);
-      this.iframeOverlays.set(iframe, overlay);
-      this.translationManager
-        .translate(label, {
-          targetLanguage: this.settings?.targetLanguage || "en",
-          area: "page",
-          titleCase: true,
-        })
-        .then((result) => {
-          if (!overlay.isConnected) return;
-          const translated = result?.translation || null;
-          if (translated) {
-            overlay.textContent = translated;
-          }
-        })
-        .catch(() => {});
+    observeIFrame() {
+      // Each matched frame runs its own content script. Never scan or overlay a child document twice.
     }
 
     queueNode(node) {
@@ -1081,7 +1049,11 @@
       this.flushInProgress = true;
       const t0 = Date.now();
       try {
-        const nodes = Array.from(this.pendingNodes);
+        // A queued ancestor already visits the descendants, except across shadow roots.
+        const nodes = Array.from(this.pendingNodes).filter(n => {
+          for (let p=n.parentNode; p; p=p.parentNode) if (this.pendingNodes.has(p)) return false;
+          return true;
+        });
         this.pendingNodes.clear();
         const limit = Math.min(this.maxNodesPerFlush, nodes.length);
         this.walkTraits = new Map();
@@ -1091,7 +1063,7 @@
         for (let i = limit; i < nodes.length; i += 1) {
           this.pendingNodes.add(nodes[i]);
         }
-        if (this.spacingParents.size) this.flushSiblingSpacing(false);
+        if (this.spacingParents.size) this.flushSiblingSpacing();
         this.cleanupCounter += 1;
         if (this.cleanupCounter % 20 === 0) {
           this.pruneStateMaps();
@@ -1145,18 +1117,13 @@
           this.iframeOverlays.delete(iframe);
         }
       });
-      this.timestampState.forEach((_state, element) => {
-        if (!element || !element.isConnected) this.timestampState.delete(element);
-      });
       // An observer keeps its root alive: let go of comment threads the page has removed.
       this.observers.forEach((observer, root) => {
         if (root.isConnected) return;
         observer.disconnect();
+        this.shadowHover(root,false);
         this.observers.delete(root);
         this.observedRoots.delete(root);
-      });
-      this.fitWrapped.forEach((element) => {
-        if (!element.isConnected) this.fitWrapped.delete(element);
       });
     }
 
@@ -1217,49 +1184,24 @@
 
     elementTraits(element) {
       const memo = this.walkTraits;
-      if (!memo) return this.computeTraits(element);
-      let traits = memo.get(element);
-      if (traits) return traits;
-      const parent = element.parentElement;
-      if (parent) {
-        const base = this.elementTraits(parent);
-        const own = ownArea(element);
-        const editable = editableState(element.getAttribute("contenteditable"));
-        traits = {
-          owned: base.owned || element.matches(OWNED_SELECTOR),
-          time: base.time || element.matches(TIME_CONTAINER_SELECTOR),
-          area: AREA_RANK[own] > AREA_RANK[base.area] ? own : base.area,
-          editable: editable === null ? base.editable : editable,
-        };
-      } else {
-        traits = this.computeTraits(element);
-      }
-      memo.set(element, traits);
-      return traits;
-    }
-
-    computeTraits(element) {
-      let editable = false;
-      for (let el = element; el; el = el.parentElement) {
-        const state = editableState(el.getAttribute("contenteditable"));
-        if (state !== null) {
-          editable = state;
-          break;
-        }
-      }
-      return {
-        owned: !!element.closest(OWNED_SELECTOR),
-        time: !!element.closest(TIME_CONTAINER_SELECTOR),
-        area: areaAcrossShadowRoots(element),
-        editable,
+      if (memo?.has(element)) return memo.get(element);
+      const parent = element.parentElement || element.getRootNode?.()?.host;
+      const base = parent ? this.elementTraits(parent) : { region: policy.fallback() };
+      const editable = editableState(element.getAttribute("contenteditable"));
+      const traits = {
+        owned: base.owned || element.matches("bili-comment-box,bili-comment-rich-textarea,bili-comment-textarea,.reply-box-warp,.reply-box-textarea,.comment-input,.reply-box .placeholder,.reply-box [data-placeholder]") || element.matches(OWNED_SELECTOR) || SKIP_TAGS.has(element.tagName),
+        editable: editable === null ? base.editable : editable,
+        region: policy.classify(element, base.region)
       };
+      memo?.set(element, traits);
+      return traits;
     }
 
     shouldSkipElement(element) {
       if (!element || element.nodeType !== Node.ELEMENT_NODE) return true;
       if (SKIP_TAGS.has(element.tagName)) return true;
       const traits = this.elementTraits(element);
-      if (traits.owned || traits.time || traits.editable || traits.area === "captions") return true;
+      if (traits.owned || traits.editable || traits.region === "captions") return true;
       if (document.designMode === "on") return true;
       if (this.shouldDelayMicroAreaElement(element)) return true;
       if (this.isStrictCreatorMode() && this.isStrictExcluded(element)) return true;
@@ -1284,30 +1226,7 @@
     }
 
     detectArea(element) {
-      if (!element || !element.closest) return "page";
-      return this.elementTraits(element).area;
-    }
-
-    isAreaEnabled(area) {
-      const areas = this.settings?.areas || {};
-      switch (area) {
-        case "comments":
-          return areas.comments !== false;
-        case "dynamic":
-          return areas.dynamic !== false;
-        case "danmaku":
-          return !!areas.danmaku;
-        case "captions":
-          return areas.captions !== false;
-        case "page":
-        default:
-          return areas.page !== false;
-      }
-    }
-
-    isTimeContainer(element) {
-      if (!element || !element.closest) return false;
-      return this.elementTraits(element).time;
+      return regions.family(this.elementTraits(element).region);
     }
 
     isTimeLikeText(text) {
@@ -1325,7 +1244,7 @@
       if (/^[\p{P}\p{S}\s]+$/u.test(normalized)) return true;
       if (!/[㐀-鿿぀-ヿ가-힯]/.test(normalized)) return true;
       if (/^(BV[1-9A-Za-z]{10}|av\d+)$/i.test(normalized)) return true;
-      if (parent && this.isTimeContainer(parent)) return true;
+
       if (this.isStrictCreatorMode()) {
         const tag = parent?.tagName ? parent.tagName.toUpperCase() : "";
         if (!STRICT_ALLOWED_TAGS.has(tag)) return true;
@@ -1342,6 +1261,7 @@
 
     isStateApplied(node, state, mode) {
       if (!state.applied) return false;
+      if (state.bundle) return this.inlineCurrent(state.bundle) && (mode === "off" || !!state.extraNode?.isConnected);
       if (mode === "off") {
         return !!state.injectedValue && node.nodeValue === state.injectedValue;
       }
@@ -1350,7 +1270,8 @@
 
     isTextModeCurrent(node, state, original, translated, mode) {
       if (!this.isStateApplied(node, state, mode)) return false;
-      if (state.original !== original || state.translation !== translated) return false;
+      if (state.bundle) return state.bundle.source === original && state.translation === translated;
+      if (state.original.trim() !== original || state.translation !== translated) return false;
       if (mode === "off") {
         return node.nodeValue === translated;
       }
@@ -1364,7 +1285,11 @@
         this.textState.set(node, state);
         return;
       }
-      if (mode === "off") {
+      if (mode === "off" && state.bundle) {
+        this.removeBilingualNode(state);
+        this.writeInline(state.bundle,translated);
+        state.injectedValue = node.nodeValue;
+      } else if (mode === "off") {
         this.removeBilingualNode(state);
         const origVal = state.original || "";
         let leadWs = origVal.match(/^(\s+)/)?.[1] ?? "";
@@ -1376,16 +1301,38 @@
           node.nodeValue = withWs;
         }
         state.injectedValue = withWs;
+        const short=({"Subscribe":"Sub","Subscribed":"Subbed","Subscriptions":"Subs","Watch history":"History","Notifications":"Alerts","My favorites":"Saved"})[translated];
+        const parent=node.parentElement;
+        if (typeof short==="string" && this.settings.targetLanguage==="en" &&
+            ROOT.Regions.groups.interface.includes(state.region) && parent?.childNodes.length===1) {
+          const resize=()=>{
+            if(!node.isConnected || node.nodeValue!==state.injectedValue || !state.applied) {
+              state.widthObserver?.disconnect();return;
+            }
+            if(!parent.clientWidth)return;
+            const ctx=document.createElement("canvas").getContext("2d");
+            const css=getComputedStyle(parent);
+            ctx.font=css.font;
+            const available=parent.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+            const value=ctx.measureText(translated).width>available+1 ? leadWs+short+trailWs : withWs;
+            if(value!==node.nodeValue) node.nodeValue=state.injectedValue=value;
+          };
+          state.widthObserver?.disconnect();
+          state.widthObserver=new ResizeObserver(resize);
+          state.widthObserver.observe(parent);
+        }
       } else {
-        if (node.nodeValue !== original) {
-          node.nodeValue = original;
+        if (node.nodeValue !== state.original) {
+          node.nodeValue = state.original;
         }
         let extraNode = state.extraNode;
         if (!extraNode || !extraNode.isConnected) {
           extraNode = document.createElement("span");
           extraNode.setAttribute("data-bte-owned", "1");
           extraNode.className = `bte-bilingual bte-${mode}`;
-          if (node.parentNode) {
+          if (state.bundle) {
+            state.bundle.root.appendChild(extraNode);
+          } else if (node.parentNode) {
             node.parentNode.insertBefore(extraNode, node.nextSibling);
           }
         }
@@ -1400,14 +1347,12 @@
           }
         }
         state.extraNode = extraNode;
-        state.injectedValue = mode === "stacked" ? `${original}\n${translated}` : `${original} | ${translated}`;
+        state.injectedValue = state.original;
       }
       state.translation = translated;
-      state.original = original;
       state.applied = true;
       state.inflightSig = "";
       this.textState.set(node, state);
-      this.queueOverflowFit(node.parentElement);
     }
 
     ensureTextState(node) {
@@ -1428,34 +1373,109 @@
       return this.textState.get(node);
     }
 
-    processTextNode(node, options) {
-      if (!this.canRun()) return;
-      if (!node || node.nodeType !== Node.TEXT_NODE || !node.parentElement) return;
-      if (!node.isConnected) return;
-      if (this.shouldSkipElement(node.parentElement)) return;
-      const area = this.detectArea(node.parentElement);
-      const force = !!(options && options.force);
-      if ((!force && !this.isAreaEnabled(area)) || area === "captions") return;
-      const mode = modeFromSettings(this.settings, area);
-      const titleCase = this.isLikelyTagElement(node.parentElement);
-      const state = this.ensureTextState(node);
-      const liveValue = node.nodeValue || "";
-      if (!liveValue.trim()) {
-        this.removeBilingualNode(state);
-        state.applied = false;
-        state.injectedValue = "";
-        return;
+    // Only group inert inline styling inside the same utterance. Preserve every DOM
+    // node and refuse links, emoji images, inputs, different regions and mixed widgets.
+    collectInline(node) {
+      const el = node.parentElement;
+      const key = this.elementTraits(el).region;
+      if (!inlineRegions.has(key) || !this.modeFor(key)) return null;
+      const root = el.closest?.(inlineContainer);
+      if (!root || root.childNodes.length > 14 || (root.childNodes.length === 1 && root.firstChild === node)) return null;
+      const parts = [];
+      const visit = (parent, depth) => {
+        if (depth > 4 || parent.childNodes.length > 14) return false;
+        for (const child of parent.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            const raw = child.nodeValue;
+            if (this.spacingNodes.has(child) || this.textState.get(child)?.applied ||
+                this.inlineOwners.has(child) || this.regionFor(parent,raw) !== key) return false;
+            if (raw.length) parts.push({node:child,raw,rendered:raw});
+          } else if (child.nodeType === Node.ELEMENT_NODE) {
+            if (!child.matches("span,em,strong,b,mark,i") || child.matches("[role],[tabindex],[onclick],[aria-hidden],[hidden]") ||
+              this.shouldSkipElement(child) || !visit(child,depth+1)) return false;
+          }
+          if (parts.length > 12) return false;
+        }
+        return true;
+      };
+      if (!visit(root,0) || parts.length < 2 || !parts.some(p=>p.node===node)) return null;
+      const source = parts.map(p=>p.raw).join("").trim();
+      if (source.length > 600 || this.regionFor(root,source) !== key || this.shouldSkipText(source,root)) return null;
+      const head = parts[0].node;
+      for (const p of parts) {
+        this.inlineOwners.set(p.node,head);
+        if (p.node !== head) this.textState.delete(p.node);
       }
+      const state = this.ensureTextState(head);
+      state.original = head.nodeValue;
+      state.region = key;
+      return state.bundle = {parts,root,source};
+    }
 
-      if (state.injectedValue && liveValue !== state.injectedValue) {
-        state.applied = false;
+    inlineCurrent(bundle) {
+      return bundle.root.isConnected && bundle.parts.every(p =>
+        p.node.isConnected && bundle.root.contains(p.node) && p.node.nodeValue === p.rendered);
+    }
+
+    writeInline(bundle, translated) {
+      // Keep stylistic spans in place. Use whole words where possible, never split Unicode clusters.
+      const {parts,source} = bundle;
+      const output = source ? translated.trim() : "";
+      let units = output.match(/\S+\s*/gu) || [];
+      if (units.length === 1 && /[㐀-鿿ぁ-ヿก-๛]/u.test(output) && typeof Intl.Segmenter === "function") {
+        units = Array.from(new Intl.Segmenter(this.targetLocale(),{granularity:"word"}).segment(output), item=>item.segment);
       }
-      if (state.injectedValue && liveValue === state.injectedValue && state.original) {
-      } else {
-        state.original = liveValue;
+      let pos = 0, seen = 0;
+      const length = parts.reduce((n,p)=>n+p.raw.trim().length,0) || 1;
+      for (const part of parts) {
+        seen += part.raw.trim().length;
+        const end = Math.round(units.length * seen / length);
+        const raw = part.raw;
+        part.rendered = raw.trim() ? (part===parts[0] ? raw.match(/^\s*/)[0] : "") +
+          units.slice(pos,end).join("") + (part===parts.at(-1) ? raw.match(/\s*$/)[0] : "") : raw;
+        pos = end;
+        if (part.node.nodeValue !== part.rendered) part.node.nodeValue = part.rendered;
       }
-      const source = (state.original || "").trim();
-      if (!source || this.shouldSkipText(source, node.parentElement)) return;
+    }
+
+    processTextNode(node) {
+      if (!this.canRun() || !node?.isConnected || node.nodeType !== Node.TEXT_NODE || !node.parentElement) return;
+      const el = node.parentElement;
+      if (this.shouldSkipElement(el) || this.spacingNodes.has(node)) return;
+      if(this.elementTraits(el).region==="suggestions")return this.previewSuggestion(el);
+      const head = this.inlineOwners.get(node);
+      let bundle = this.textState.get(head)?.bundle;
+      if (bundle && !this.inlineCurrent(bundle)) {
+        this.restoreText(head,this.textState.get(head));
+        this.textState.delete(head);
+        this.queueNode(bundle.root);
+        bundle = null;
+      }
+      bundle ||= this.collectInline(node);
+      if (bundle && bundle.parts[0].node !== node) {
+        if (head) return;
+        return this.processTextNode(bundle.parts[0].node);
+      }
+      const before = this.textState.get(node);
+      const liveValue = node.nodeValue || "";
+      const owned = before?.applied && liveValue === before.injectedValue;
+      const raw = owned ? before.original : liveValue;
+      const source = bundle?.source || raw.trim();
+      const key = this.regionFor(el, source);
+      const mode = this.modeFor(key);
+      if (before && (!owned && before.applied || key !== before.region || raw !== before.original)) {
+        this.restoreText(node, before);
+        this.textState.delete(node);
+      }
+      if (!mode || !source || key === "captions") return;
+      if(key==="suggestions")return;
+      const area = regions.family(key);
+      const titleCase = key === "tags";
+      const local = this.localTime(key, source);
+      if (!local && this.shouldSkipText(source, el)) return;
+      const state = this.ensureTextState(node);
+      state.region = key;
+      state.original = raw;
       const language = this.settings.targetLanguage;
 
       if (
@@ -1468,7 +1488,7 @@
       }
 
       {
-        const relative = this.localizeRelativeTime(source);
+        const relative = local;
         if (relative) {
           this.notePageWork(area);
           this.applyTextMode(node, state, source, relative, mode);
@@ -1481,10 +1501,11 @@
       }
 
       const quick = this.translationManager.peekCached(source, {
-        targetLanguage: language,
+        region:key, targetLanguage: language,
         area,
         titleCase,
       });
+      if (quick.translation === source) return;
       if (quick.translation) {
         this.notePageWork(area);
         this.applyTextMode(node, state, source, quick.translation, mode);
@@ -1509,9 +1530,9 @@
       }
 
       // Danmaku only exist while on screen; measuring each one would force a layout per line.
-      const priority = area === "danmaku" ? 2 : this.getPriorityBucket(node.parentElement);
+      const priority = area === "danmaku" ? this.danmakuPriority(el) : this.getPriorityBucket(bundle?.root || el);
       if (priority <= 0 && this.lazyObserver) {
-        this.observeLazy(node.parentElement);
+        this.observeLazy(bundle?.root || node.parentElement);
         state.inflightSig = "";
         return;
       }
@@ -1524,7 +1545,7 @@
       state.inflightSig = signature;
       this.notePageWork(area);
       this.textJobs.push({
-        node,
+        node, state, region:key, revision:this.revision,
         area,
         mode,
         source,
@@ -1540,6 +1561,7 @@
         this.attrState.set(element, {
           original: {},
           requestIds: {},
+          regions: {},
           inflight: {},
           applied: {},
           lastSource: {},
@@ -1555,24 +1577,30 @@
       if (!this.canRun()) return;
       if (!element.isConnected) return;
       if (this.shouldSkipElement(element)) return;
-      const area = this.detectArea(element);
-      if (!this.isAreaEnabled(area)) return;
       const bucket = this.ensureAttrState(element);
-      const titleCase = this.isLikelyTagElement(element);
       ATTRS.forEach((attr) => {
         if (!element.hasAttribute(attr)) return;
         if (attr === "value" && (isFormControl(element) || this.isStrictCreatorMode())) return;
         const currentValue = element.getAttribute(attr);
         if (!currentValue || !currentValue.trim()) return;
-        if (bucket.original[attr] === undefined) {
-          bucket.original[attr] = currentValue;
+        const isOurs = bucket.applied[attr] && currentValue === bucket.applied[attr];
+        const source = isOurs ? bucket.original[attr] : currentValue;
+        const key = this.regionFor(element, source, attr);
+        bucket.regions[attr] = key;
+        const area = regions.family(key);
+        const titleCase = key === "tags";
+        if (!isOurs && bucket.original[attr] !== source) {
+          bucket.original[attr] = source;
+          bucket.applied[attr] = bucket.inflight[attr] = "";
+          bucket.requestIds[attr] = (bucket.requestIds[attr] || 0) + 1;
         }
-        if (bucket.applied[attr] && currentValue !== bucket.applied[attr] && currentValue !== bucket.original[attr]) {
-          bucket.original[attr] = currentValue;
-          bucket.applied[attr] = "";
+        if (!this.modeFor(key) || key === "captions" || key==="suggestions") {
+          if (isOurs) element.setAttribute(attr, source);
+          bucket.applied[attr] = bucket.inflight[attr] = "";
+          return;
         }
-        const source = bucket.original[attr];
-        if (!source || this.shouldSkipText(source, element)) return;
+        const local = this.localTime(key, source);
+        if (!local && this.shouldSkipText(source, element)) return;
         const language = this.settings.targetLanguage;
 
         if (
@@ -1585,8 +1613,8 @@
           return;
         }
 
-        const quick = this.translationManager.peekCached(source, {
-          targetLanguage: language,
+        const quick = local ? {translation:local} : this.translationManager.peekCached(source, {
+          region:key, targetLanguage: language,
           area,
           titleCase,
         });
@@ -1624,7 +1652,7 @@
         bucket.inflight[attr] = signature;
         this.notePageWork(area);
         this.attrJobs.push({
-          element,
+          element, region:key, revision:this.revision,
           attr,
           area,
           source,
@@ -1675,22 +1703,6 @@
       return day ? `${day} ${time}` : null;
     }
 
-    monthDayLabel(date, withYear) {
-      const lang = this.targetLocale();
-      if (lang !== "en" && typeof Intl !== "undefined" && Intl.DateTimeFormat) {
-        try {
-          return new Intl.DateTimeFormat(lang, {
-            month: "short",
-            day: "numeric",
-            ...(withYear ? { year: "numeric" } : {}),
-          }).format(date);
-        } catch (_error) {
-        }
-      }
-      const label = `${MONTH_ABBR[date.getMonth()]} ${date.getDate()}`;
-      return withYear ? `${label}, ${date.getFullYear()}` : label;
-    }
-
     localizeRelativeTime(text) {
       const s = String(text || "").trim();
       if (!s || s.length > 12) return null;
@@ -1710,130 +1722,47 @@
       return null;
     }
 
-    // loose: text found by scanning the page, not inside a time element, so "10.5" is not a date.
-    formatRelativeTime(text, loose) {
-      const s = String(text || "").trim();
-      let date;
-      let hasYear = false;
-      const full = s.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-      if (full) {
-        if (loose && full[2] === ".") return null;
-        hasYear = true;
-        date = new Date(
-          Number(full[1]), Number(full[3]) - 1, Number(full[4]),
-          Number(full[5] || 0), Number(full[6] || 0), Number(full[7] || 0)
-        );
-        if (date.getMonth() !== Number(full[3]) - 1 || date.getDate() !== Number(full[4])) return null;
-      } else {
-        const short = s.match(/^(\d{1,2})([-/.])(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-        if (!short) return null;
-        if (loose && (short[2] === "." || short[1].length !== 2 || short[3].length !== 2)) return null;
-        date = new Date(
-          new Date().getFullYear(),
-          Number(short[1]) - 1, Number(short[3]),
-          Number(short[4] || 0), Number(short[5] || 0), Number(short[6] || 0)
-        );
-        if (date.getMonth() !== Number(short[1]) - 1 || date.getDate() !== Number(short[3])) return null;
-      }
-      if (isNaN(date.getTime())) return null;
-      const diffMs = Date.now() - date.getTime();
-      if (diffMs < 0) return null;
-      const diffMinutes = Math.floor(diffMs / 60000);
-      const diffHours = Math.floor(diffMs / 3600000);
-      const diffDays = Math.floor(diffMs / 86400000);
-      if (diffDays >= 30) return this.monthDayLabel(date, hasYear);
-      if (diffMinutes < 1) return this.relativeLabel(0, "now");
-      if (diffMinutes < 60) return this.relativeLabel(diffMinutes, "minute");
-      if (diffHours < 24) return this.relativeLabel(diffHours, "hour");
-      if (diffDays < 7) return this.relativeLabel(diffDays, "day");
-      return this.relativeLabel(Math.floor(diffDays / 7), "week");
-    }
-
-    processTimestampElement(element, loose) {
-      if (!element || !element.isConnected) return;
-      const text = String(element.textContent || "").trim();
-      if (!text) return;
-      if (!this.timestampState.has(element)) {
-        this.timestampState.set(element, { original: text, applied: "", strict: !loose });
-      }
-      const state = this.timestampState.get(element);
+    localTime(key, text) {
+      if (!policy.timeKeys.has(key)) return null;
+      const s = text.trim().replace(/^[·•・\s]+/, "");
+      const prefix = text.trim().slice(0, text.trim().length - s.length);
+      const relative = this.localizeRelativeTime(s);
+      if (relative) return prefix + relative;
       const lang = this.targetLocale();
-      if (state.applied && text === state.applied && state.lang === lang) return;
-      const sourceText = (state.applied && text === state.applied) ? state.original : text;
-      if (sourceText !== state.applied) {
-        state.original = sourceText;
+      if (key === "duration") {
+        const parts = s.match(/^(\d+)\s*(秒|分钟|小时)$/);
+        if (parts) return prefix + new Intl.NumberFormat(lang, {style:"unit",
+          unit:({"秒":"second","分钟":"minute","小时":"hour"})[parts[2]]}).format(Number(parts[1]));
+        return null; // 12:34 already has a universal representation.
       }
-      const relative = this.formatRelativeTime(sourceText, loose && !state.strict);
-      if (relative === null) return;
-      state.lang = lang;
-      if (state.applied === relative && text === state.applied) return;
-      element.textContent = relative;
-      state.applied = relative;
+      const match = s.match(/^(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})日?(?:\s+(\d\d?:\d\d(?::\d\d)?))?$/);
+      if (match) {
+        const [, y, m, d, time] = match;
+        const date = new Date(Number(y || 2000), Number(m)-1, Number(d));
+        if (date.getMonth() !== Number(m)-1 || date.getDate() !== Number(d)) return null;
+        return prefix + date.toLocaleDateString(lang, {year: y ? "numeric" : undefined, month:"short",day:"numeric"}) + (time ? " " + time : "");
+      }
+      return null;
     }
 
-    scanShadowRootTimestamps(root, depth) {
-      if (!root || (depth || 0) > 5) return;
-      try {
-        root.querySelectorAll(TIME_CONTAINER_SELECTOR).forEach((el) => {
-          this.processTimestampElement(el);
-        });
-      } catch (_error) {}
-      try {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let textNode;
-        while ((textNode = walker.nextNode())) {
-          const text = String(textNode.nodeValue || "").trim();
-          if (text.length < 5 || text.length > 30) continue;
-          if (this.formatRelativeTime(text, true) === null) continue;
-          const parent = textNode.parentElement;
-          if (parent && parent.childElementCount === 0) {
-            this.processTimestampElement(parent, true);
-          }
-        }
-      } catch (_error) {}
-      try {
-        root.querySelectorAll("*").forEach((el) => {
-          if (el.shadowRoot) this.scanShadowRootTimestamps(el.shadowRoot, (depth || 0) + 1);
-        });
-      } catch (_error) {}
-    }
-
-    scanTimestamps() {
-      if (!this.canRun()) return;
-      try {
-        this.timestampState.forEach((state, el) => {
-          if (el && el.isConnected) this.processTimestampElement(el, !state.strict);
-        });
-      } catch (_error) {}
-      const now = Date.now();
-      if (typeof document !== "undefined" && document.hidden) return;
-      if (now - this.lastTimestampDiscovery < 1000) return;
-      this.lastTimestampDiscovery = now;
-      try {
-        document.querySelectorAll(TIME_CONTAINER_SELECTOR).forEach((el) => {
-          this.processTimestampElement(el);
-        });
-      } catch (_error) {}
-      try {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        let textNode;
-        while ((textNode = walker.nextNode())) {
-          const text = String(textNode.nodeValue || "").trim();
-          if (text.length < 4 || text.length > 30) continue;
-          if (this.formatRelativeTime(text, true) === null) continue;
-          const parent = textNode.parentElement;
-          if (!parent || parent.childElementCount > 0) continue;
-          this.processTimestampElement(parent, true);
-        }
-      } catch (_error) {}
-      try {
-        const biliComments =
-          document.getElementById("commentapp")?.querySelector("bili-comments") ||
-          document.querySelector("bili-comments");
-        if (biliComments?.shadowRoot) {
-          this.scanShadowRootTimestamps(biliComments.shadowRoot);
-        }
-      } catch (_error) {}
+    danmakuPriority(el) {
+      const row=el.closest(policy.listText);
+      if(!row)return 2;
+      const visible=this.getPriorityBucket(row);
+      if(visible)return visible;
+      // Pretranslate only the first screen of an already mounted collapsed list.
+      const list=row.closest(".bui-danmaku-list,.bpx-player-dm-wrap,.danmaku-list,.bpx-player-dm-list,[class*='danmaku-list-body']");
+      if(!list || list.getClientRects().length && row.getClientRects().length)return 0;
+      if(!this.previewRows){
+        this.previewRows=new WeakMap();
+        queueMicrotask(()=>{this.previewRows=null;});
+      }
+      if(!this.previewRows.has(list)){
+        const rows=list.querySelectorAll(policy.listText),first=new Set();
+        for(let i=0;i<Math.min(rows.length,24);i++)first.add(rows[i]);
+        this.previewRows.set(list,first);
+      }
+      return this.previewRows.get(list).has(row)?1:0;
     }
 
     getPriorityBucket(element) {
@@ -1844,6 +1773,7 @@
       const vh = window.innerHeight || document.documentElement.clientHeight || 0;
       const vw = window.innerWidth || document.documentElement.clientWidth || 0;
       if (vh <= 0 || vw <= 0) return 0;
+      if (rect.width === 0 && rect.height === 0) return 0;
       const isVisible = rect.bottom >= 0 && rect.top <= vh && rect.right >= 0 && rect.left <= vw;
       if (isVisible) return 2;
       const aheadPx = vh * (this._aheadViewports || 1);
@@ -1865,10 +1795,10 @@
     groupJobsByAreaLanguage(jobs) {
       const grouped = new Map();
       jobs.forEach((job) => {
-        const key = `${job.area}::${job.language}::${job.priority}::${job.titleCase ? 1 : 0}`;
+        const key = `${job.region}::${job.area}::${job.language}::${job.priority}::${job.titleCase ? 1 : 0}`;
         if (!grouped.has(key)) {
           grouped.set(key, {
-            area: job.area,
+            area: job.area, region: job.region,
             language: job.language,
             priority: job.priority || 0,
             titleCase: !!job.titleCase,
@@ -1886,18 +1816,42 @@
       });
     }
 
+    withTraits(work) {
+      const prev = this.walkTraits;
+      this.walkTraits = new Map();
+      try { return work(); } finally { this.walkTraits = prev; }
+    }
+
+    currentJob(job) {
+      if (!this.canRun() || job.revision !== this.revision) return false;
+      const el = job.element || job.node?.parentElement;
+      if (!el?.isConnected || !this.modeFor(job.region) || this.shouldSkipElement(el)) return false;
+      if (this.regionFor(el, job.source, job.attr) !== job.region) return false;
+      if (job.node) {
+        const state = this.textState.get(job.node);
+        if (state !== job.state || state?.requestId !== job.requestId) return false;
+        return state.bundle ? this.inlineCurrent(state.bundle) :
+          job.node.nodeValue === (state.applied ? state.injectedValue : state.original);
+      }
+      const bucket = this.attrState.get(el);
+      const live = el.getAttribute(job.attr);
+      return bucket?.requestIds[job.attr] === job.requestId && (live === job.source || live === bucket.applied[job.attr]);
+    }
+
     async translateGroupedJobs(group, options, onPartial) {
       const uniqueTexts = [];
       const seen = new Set();
-      group.jobs.forEach((job) => {
-        if (seen.has(job.source)) return;
+      this.withTraits(() => group.jobs.forEach((job) => {
+        if (seen.has(job.source) || !this.currentJob(job)) return;
         seen.add(job.source);
         uniqueTexts.push(job.source);
-      });
+      }));
       if (!uniqueTexts.length) return new Map();
       const translated = await this.translationManager.translateMany(uniqueTexts, {
         ...options,
-        priority: group.priority || 0,
+        priority: group.priority >= 2 ? 20 : 10,
+        region: group.region, scope:group.jobs[0].revision,
+        valid: () => this.canRun() && group.jobs[0].revision === this.revision,
         onPartial,
       });
       const bySource = new Map();
@@ -1909,13 +1863,13 @@
     }
 
     applyTextResult(job, translated, final) {
-      if (!this.running) return;
+      if (!this.currentJob(job)) return;
       const state = this.textState.get(job.node);
       if (!state || state.requestId !== job.requestId) return;
       state.inflightSig = "";
       // Players reuse elements (danmaku especially); never put an old line's translation on new text.
       const live = job.node.nodeValue || "";
-      const showsSource = live.trim() === job.source ||
+      const showsSource = state.bundle?.source === job.source || live.trim() === job.source ||
         (!!state.injectedValue && live === state.injectedValue && (state.original || "").trim() === job.source);
       if (!showsSource) return;
       if (translated) {
@@ -1935,7 +1889,7 @@
     }
 
     applyAttrResult(job, translated, final) {
-      if (!this.running) return;
+      if (!this.currentJob(job)) return;
       const bucket = this.attrState.get(job.element);
       if (!bucket || bucket.requestIds[job.attr] !== job.requestId) return;
       bucket.inflight[job.attr] = "";
@@ -1980,9 +1934,9 @@
         return;
       }
       const jobs = this.textJobs.splice(0, this.textJobs.length).concat(this.attrJobs.splice(0, this.attrJobs.length));
-      const danmaku = jobs.filter((job) => job.area === "danmaku");
+      const danmaku = jobs.filter(job=>job.area==="danmaku" && !(job.node?.parentElement||job.element)?.closest(policy.listText));
       if (danmaku.length) this.queueDanmakuJobs(danmaku);
-      await this.runJobs(danmaku.length ? jobs.filter((job) => job.area !== "danmaku") : jobs);
+      await this.runJobs(danmaku.length ? jobs.filter(job=>!danmaku.includes(job)) : jobs);
     }
 
     async runJobs(jobs) {
@@ -1998,15 +1952,20 @@
           if (!jobsBySource.has(job.source)) jobsBySource.set(job.source, []);
           jobsBySource.get(job.source).push(job);
         });
+        const painted = new Set();
         const map = await this.translateGroupedJobs(group, {
           targetLanguage: group.language,
           area: group.area,
           titleCase: group.titleCase,
         }, ({ source, translation }) => {
-          if (translation) (jobsBySource.get(source) || []).forEach((job) => apply(job, translation, false));
+          if (!translation) return;
+          this.withTraits(() => (jobsBySource.get(source) || []).forEach((job) => apply(job, translation, false)));
+          painted.add(source);
         });
         if (!this.canRun()) return;
-        group.jobs.forEach((job) => apply(job, map.get(job.source) || null, true));
+        this.withTraits(() => group.jobs.forEach((job) => {
+          if (!painted.has(job.source)) apply(job, map.get(job.source) || null, true);
+        }));
       };
       try {
         await Promise.all(groups.filter((group) => !group.deferred).map(runGroup));
@@ -2019,9 +1978,10 @@
     }
 
     releaseJob(job) {
+      if (job.revision !== this.revision) return;
       if (job.node) {
         const state = this.textState.get(job.node);
-        if (state && state.requestId === job.requestId && state.inflightSig) {
+        if (state && state === job.state && state.requestId === job.requestId && state.inflightSig) {
           state.inflightSig = "";
         }
         return;
@@ -2146,6 +2106,7 @@
     }
 
     recordSpacingParent(node) {
+      if (this.inlineOwners.has(node)) return;
       let el = node && node.parentElement;
       let depth = 0;
       while (el && depth < 4) {
@@ -2177,7 +2138,7 @@
       }
     }
 
-    flushSiblingSpacing(withForced = true) {
+    flushSiblingSpacing() {
       this.spacingNodes.forEach((node) => {
         if (!node || !node.isConnected) {
           this.spacingNodes.delete(node);
@@ -2190,14 +2151,6 @@
       this.spacingParents.forEach((parent) => {
         this.enforceSiblingSpacing(parent);
       });
-      if (withForced) {
-        try {
-          document.querySelectorAll(FORCED_SPACING_SELECTORS.join(",")).forEach((parent) => {
-            this.enforceSiblingSpacing(parent);
-          });
-        } catch (_error) {
-        }
-      }
       this.spacingParents.clear();
     }
 
@@ -2221,15 +2174,21 @@
           display: inline;
           font-size: 0.95em;
         }
+        .bte-preview {position:fixed;pointer-events:none;z-index:2147483645;max-width:min(360px,90vw);border-radius:6px;background:#212327;color:white;padding:5px 9px;font:14px/1.4 system-ui;overflow-wrap:anywhere}
+        .bte-selection[data-bte-owned] {
+          position: fixed; z-index: 2147483647; max-width: min(400px, 90vw); max-height: 40vh;
+          overflow: auto; padding: 9px 13px; color: #f5f7fc; background: #212327; border-radius: 10px;
+          font: 15px/1.55 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
+          text-align: left; box-shadow: 0 4px 18px #0003;
+        }
+        .bte-selection[data-bte-owned] button {
+          all: unset; cursor: pointer; color: #ff96b5; font-weight: 600; display: block;
+        }
+        .bte-selection[data-bte-owned] button:focus-visible { outline: 2px solid currentColor; }
         .bte-hover-tip {
           position: fixed; z-index: 2147483646; max-width: 320px; padding: 5px 9px;
           background: #23262e; color: #e6e9ef; border-radius: 6px; font: 13px/1.45 system-ui, sans-serif;
           box-shadow: 0 3px 10px rgba(0,0,0,.3); pointer-events: none; white-space: pre-wrap;
-        }
-        .bte-fit-wrap {
-          white-space: normal !important;
-          overflow-wrap: anywhere !important;
-          text-overflow: clip !important;
         }
       `;
       (document.head || document.documentElement).appendChild(style);

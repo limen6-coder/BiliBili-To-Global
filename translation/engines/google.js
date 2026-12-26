@@ -2,7 +2,7 @@
   const ROOT = (window.BTE = window.BTE || {});
 
   const ENDPOINT = "https://translate.googleapis.com/translate_a/single";
-  const REQUEST_TIMEOUT_MS = 15000;
+  const REQUEST_TIMEOUT_MS = 3200;
   // Google's front end rejects long GET URLs (400/413/414). CJK text URL-encodes to 9 bytes per
   // character, so budgets are counted in encoded bytes, not characters.
   // Long GET URLs are rejected; CJK text URL-encodes to 9 bytes per character.
@@ -28,8 +28,8 @@
       this.minIntervalMs = 130;
       this.maxIntervalMs = 2500;
       this.consecutiveFailures = 0;
-      this.maxCharsPerRequest = 3500;
-      this.maxItemsPerRequest = 40;
+      this.maxCharsPerRequest = 560;
+      this.maxItemsPerRequest = 16;
       this.separator = "\n<<<BTE_SPLIT_TOKEN>>>\n";
       this.lastRequestAt = 0;
       this.lastError = null;
@@ -48,8 +48,8 @@
       (ROOT.RateGovernor || {}).success?.(this);
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     encodedSize(text) {
@@ -113,8 +113,8 @@
         }
         try {
           const translatedGroup = await this.schedule(
-            () => this.translateGroup(group, sourceLanguage, targetLanguage),
-            priority
+            () => this.translateGroup(group, sourceLanguage, targetLanguage,options.signal),
+            priority, options?.valid
           );
           output.push(...translatedGroup);
         } catch (error) {
@@ -147,10 +147,10 @@
       return trimmed && trimmed !== String(original || "").trim() ? trimmed : null;
     }
 
-    async translateGroup(texts, sourceLanguage, targetLanguage) {
+    async translateGroup(texts, sourceLanguage, targetLanguage,signal) {
       if (texts.length === 1) {
         try {
-          const single = await this.requestTranslation(texts[0], sourceLanguage, targetLanguage);
+          const single = await this.requestTranslation(texts[0], sourceLanguage, targetLanguage,signal);
           return [this.toResult(single, texts[0])];
         } catch (error) {
           // One line Google refuses outright: leave it untranslated rather than failing its group.
@@ -160,22 +160,16 @@
       }
       let translatedJoined = null;
       try {
-        translatedJoined = await this.requestTranslation(texts.join(this.separator), sourceLanguage, targetLanguage);
+        translatedJoined = await this.requestTranslation(texts.join(this.separator), sourceLanguage, targetLanguage,signal);
       } catch (error) {
         if (!error || !error.tooLong) throw error;
       }
       const parts = translatedJoined === null ? null : this.splitJoined(translatedJoined, texts.length);
-      if (parts) {
+      if (parts && parts.every(part => part.trim())) {
         return parts.map((part, index) => this.toResult(part, texts[index]));
       }
-      // The split token got mangled or the request was too long: halve the group and retry each
-      // half in turn. Sequential with the engine's pacing — the old path fired six parallel
-      // single-line requests outside the scheduler, which is what tripped Google's rate limit.
-      const middle = Math.ceil(texts.length / 2);
-      const left = await this.translateGroup(texts.slice(0, middle), sourceLanguage, targetLanguage);
-      await sleep(this.minIntervalMs || 0);
-      const right = await this.translateGroup(texts.slice(middle), sourceLanguage, targetLanguage);
-      return left.concat(right);
+      // One failed group goes to a different provider. Never fan it out into 2n-1 calls.
+      throw googleError("Google response lost boundaries", 502, "alignment");
     }
 
     parseGoogleResponse(data) {
@@ -213,59 +207,21 @@
     }
 
     async directFetch(url, init) {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
-      try {
-        const response = await fetch(url, { ...init, signal: controller ? controller.signal : undefined });
-        const text = await response.text();
-        return { ok: response.ok, status: response.status, text };
-      } catch (error) {
-        if (controller && controller.signal.aborted) {
-          throw googleError("Google Translate request timed out", 0, "timeout", { timedOut: true });
-        }
-        throw error;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+      const deadline=AbortSignal.timeout(1900);
+      const signal=init.signal?AbortSignal.any([init.signal,deadline]):deadline;
+      const response=await fetch(url,{...init,signal});
+      return {ok:response.ok,status:response.status,text:await response.text()};
     }
 
     backgroundFetch(url, init) {
-      return new Promise((resolve, reject) => {
-        const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : !!(chrome && chrome.runtime && chrome.runtime.id);
-        if (!alive || !chrome.runtime.sendMessage) {
-          reject(new Error("runtime unavailable"));
-          return;
-        }
-        try {
-          chrome.runtime.sendMessage(
-            {
-              type: "bte:bgFetch",
-              payload: { url, method: init.method, headers: init.headers, body: init.body, credentials: "omit" },
-            },
-            (response) => {
-              const err = chrome.runtime.lastError;
-              if (err) {
-                reject(new Error(err.message || "runtime error"));
-                return;
-              }
-              if (!response || (!response.status && !response.ok)) {
-                reject(new Error((response && response.error) || "background fetch failed"));
-                return;
-              }
-              resolve({ ok: !!response.ok, status: Number(response.status) || 0, text: response.text || "" });
-            }
-          );
-        } catch (error) {
-          reject(error);
-        }
-      });
+      return ROOT.transport(url,init,2600,true);
     }
 
     async fetchResponse(url, init) {
       try {
         return await this.directFetch(url, init);
       } catch (directError) {
-        if ((directError && directError.timedOut) || ROOT.pageUnloading) throw directError;
+        if (init.signal?.aborted || ROOT.pageUnloading) throw directError;
         // The direct request never got an HTTP answer (CORS / network policy in the content
         // script). Retry once through the background worker. HTTP errors such as 429 are NOT
         // retried there — same IP, same block, and a second request only prolongs it.
@@ -283,7 +239,7 @@
       }
     }
 
-    async requestTranslation(text, sourceLanguage, targetLanguage) {
+    async requestTranslation(text, sourceLanguage, targetLanguage,signal) {
       const params =
         "client=gtx" +
         `&sl=${encodeURIComponent(sourceLanguage || "auto")}` +
@@ -304,7 +260,7 @@
 
       let response;
       try {
-        response = await this.fetchResponse(url, init);
+        response = await this.fetchResponse(url, {...init,signal});
       } catch (error) {
         this.noteRequestFailure(0, error.reason || "network");
         throw error;
@@ -334,8 +290,10 @@
         this.noteRequestFailure(captcha ? 429 : 503, reason);
         throw googleError("Google Translate returned an unexpected response", captcha ? 429 : 503, reason);
       }
+      const output = this.parseGoogleResponse(data);
+      if (!output) throw googleError("Empty Google response", 502, "unavailable");
       this.noteRequestSuccess();
-      return this.parseGoogleResponse(data);
+      return output;
     }
   }
 

@@ -44,16 +44,16 @@
   }
 
   const TOAST_TEXT = {
-    en: { offline: "You are offline", error: "Translation unavailable", on: "Translation on", off: "Translation off" },
-    fr: { offline: "Vous êtes hors ligne", error: "Traduction indisponible", on: "Traduction activée", off: "Traduction désactivée" },
-    ja: { offline: "オフラインです", error: "翻訳を利用できません", on: "翻訳オン", off: "翻訳オフ" },
-    ru: { offline: "Нет подключения к сети", error: "Перевод недоступен", on: "Перевод включён", off: "Перевод выключен" },
-    vi: { offline: "Bạn đang ngoại tuyến", error: "Không thể dịch", on: "Đã bật dịch", off: "Đã tắt dịch" },
-    id: { offline: "Anda sedang offline", error: "Terjemahan tidak tersedia", on: "Terjemahan aktif", off: "Terjemahan nonaktif" },
-    ko: { offline: "오프라인 상태입니다", error: "번역을 사용할 수 없음", on: "번역 켜짐", off: "번역 꺼짐" },
-    th: { offline: "คุณออฟไลน์อยู่", error: "ไม่สามารถแปลได้", on: "เปิดการแปลแล้ว", off: "ปิดการแปลแล้ว" },
-    pt: { offline: "Você está offline", error: "Tradução indisponível", on: "Tradução ativada", off: "Tradução desativada" },
-    es: { offline: "Sin conexión", error: "Traducción no disponible", on: "Traducción activada", off: "Traducción desactivada" },
+    en: { busy: "Translating…", offline: "You are offline", error: "Translation unavailable", on: "Translation on", off: "Translation off" },
+    fr: { busy: "Traduction…", offline: "Vous êtes hors ligne", error: "Traduction indisponible", on: "Traduction activée", off: "Traduction désactivée" },
+    ja: { busy: "翻訳中…", offline: "オフラインです", error: "翻訳を利用できません", on: "翻訳オン", off: "翻訳オフ" },
+    ru: { busy: "Перевод…", offline: "Нет подключения к сети", error: "Перевод недоступен", on: "Перевод включён", off: "Перевод выключен" },
+    vi: { busy: "Đang dịch…", offline: "Bạn đang ngoại tuyến", error: "Không thể dịch", on: "Đã bật dịch", off: "Đã tắt dịch" },
+    id: { busy: "Menerjemahkan…", offline: "Anda sedang offline", error: "Terjemahan tidak tersedia", on: "Terjemahan aktif", off: "Terjemahan nonaktif" },
+    ko: { busy: "번역 중…", offline: "오프라인 상태입니다", error: "번역을 사용할 수 없음", on: "번역 켜짐", off: "번역 꺼짐" },
+    th: { busy: "กำลังแปล…", offline: "คุณออฟไลน์อยู่", error: "ไม่สามารถแปลได้", on: "เปิดการแปลแล้ว", off: "ปิดการแปลแล้ว" },
+    pt: { busy: "Traduzindo…", offline: "Você está offline", error: "Tradução indisponível", on: "Tradução ativada", off: "Tradução desativada" },
+    es: { busy: "Traduciendo…", offline: "Sin conexión", error: "Traducción no disponible", on: "Traducción activada", off: "Traducción desactivada" },
   };
   function toastText(key) {
     const lang = (currentSettings && currentSettings.targetLanguage) || "en";
@@ -145,7 +145,7 @@
       if (off) {
         this.state = "offline";
         this.render();
-        this.hideTimer = setTimeout(() => { this.state = "ok"; this.render(); }, 4000);
+        this.hideTimer = setTimeout(() => { this.hideTimer = null; this.state = "ok"; this.render(); }, 4000);
       } else if (this.state === "offline") {
         this.state = "ok";
         this.render();
@@ -156,20 +156,29 @@
       if (this.state === "offline" || this.state === "error") return;
       if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
       this.show(text, "info");
-      this.hideTimer = setTimeout(() => this.hide(), 1600);
+      this.hideTimer = setTimeout(() => { this.hideTimer = null; this.hide(); }, 1600);
     }
 
     update(status) {
       if (this.state === "offline") return;
-      if (status === "busy") return;
+      if (status === "busy") {
+        if (this.state === "error" || this.hideTimer || Date.now() - (this.lastBusy || 0) < 30000) return;
+        this.lastBusy = Date.now();
+        this.state = "busy";
+        this.show(toastText("busy"), "info");
+        this.hideTimer = setTimeout(() => { this.hideTimer = null; this.state = "ok"; this.hide(); }, 4000);
+        return;
+      }
+      if (status === "ok" && this.state === "ok") return;
+      if (this.state === "busy") { this.hide(); this.state = "ok"; }
       if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
       if (status === "error") {
         this.state = "error";
         this.render();
-        this.hideTimer = setTimeout(() => { this.state = "ok"; this.render(); }, 8000);
+        this.hideTimer = setTimeout(() => { this.hideTimer = null; this.state = "ok"; this.render(); }, 8000);
       } else if (this.state === "error") {
         this.state = "ok";
-        this.hideTimer = setTimeout(() => this.render(), 600);
+        this.hideTimer = setTimeout(() => { this.hideTimer = null; this.render(); }, 600);
       }
     }
   }
@@ -197,14 +206,15 @@
     applyLanguage(settings);
     const signature = JSON.stringify(settings);
     if (signature === lastAppliedSignature) return;
-    lastAppliedSignature = signature;
     if (!settings.enabled) {
       domTranslator?.stop({ restore: true });
       captionManager?.stop({ restore: true });
+      lastAppliedSignature = signature;
       return;
     }
     domTranslator?.updateSettings(settings);
     captionManager?.updateSettings(settings);
+    lastAppliedSignature = signature;
   }
 
   // Back from the background, offline or the back/forward cache: retry what failed and look again.
@@ -231,9 +241,7 @@
     const settings = settingsManager.getSettings();
     currentSettings = settings;
     applyLanguage(settings);
-    if (domTranslator && !domTranslator.running) {
-      domTranslator.updateSettings(settings);
-    }
+    domTranslator?.routeChanged(settings);
     captionManager?.updateSettings(settings);
   }
 
@@ -286,15 +294,6 @@
         }
       };
 
-      if (msg?.type === "bte:updateSettings" || msg?.action === "bte:updateSettings") {
-        settingsManager
-          .update(msg.payload || {})
-          .then((settings) => applySettings(settings).then(() => settings))
-          .then((settings) => respond({ success: true, settings }))
-          .catch((error) => respond({ success: false, error: String(error) }));
-        return true;
-      }
-
       if (msg?.type === "bte:clearCache" || msg?.action === "bte:clearCache") {
         clearCaches()
           .then(() => respond({ success: true }))
@@ -302,32 +301,11 @@
         return true;
       }
 
-      if (msg?.action === "switchLanguage" && msg.language) {
-        settingsManager
-          .update({ targetLanguage: msg.language })
-          .then((settings) => applySettings(settings).then(() => settings))
-          .then((settings) => respond({ success: true, settings }))
-          .catch((error) => respond({ success: false, error: String(error) }));
-        return true;
+      if(msg?.type==="bte:retry"){
+        translationManager?.failureBackoff.clear();
+        if(domTranslator?.running)domTranslator.queueFullRescan();
+        respond({success:true});return;
       }
-
-      if (
-        msg?.type === "toggleTranslation" ||
-        msg?.action === "toggleTranslation" ||
-        msg?.action === "setEnabled"
-      ) {
-        settingsManager
-          .update({ enabled: !!msg.enabled })
-          .then((settings) => applySettings(settings).then(() => settings))
-          .then((settings) => respond({ success: true, settings }))
-          .catch((error) => respond({ success: false, error: String(error) }));
-        return true;
-      }
-
-      if (msg?.type === "bte:getSettings") {
-        respond({ success: true, settings: settingsManager?.getSettings() || null });
-      }
-
       if (msg?.type === "bte:getEngineStatus") {
         const status = translationManager?.getEngineStatus?.() || null;
         // Content scripts run in every frame. Let only frames that actually translated something
@@ -347,29 +325,34 @@
     });
   }
 
-  async function ensureCore() {
-    if (!settingsManager) {
-      ensureLanguageManagerFallback();
-      settingsManager = new ROOT.SettingsManager();
-      currentSettings = await settingsManager.initialize();
-      applyLanguage(currentSettings);
-    }
-    if (!translationManager) {
-      translationManager = new ROOT.TranslationManager(settingsManager);
-      await translationManager.initialize();
-    }
-    if (!captionManager) {
-      captionManager = new ROOT.CaptionManager(translationManager, settingsManager);
-      await captionManager.initialize();
-    }
+  let coreReady;
+  function ensureCore() {
+    if (!coreReady) coreReady = createCore().catch(error => {
+      coreReady = null;
+      throw error;
+    });
+    return coreReady;
+  }
+
+  async function createCore() {
+    ensureLanguageManagerFallback();
+    settingsManager ||= new ROOT.SettingsManager();
+    currentSettings = await settingsManager.initialize();
+    applyLanguage(currentSettings);
+    translationManager ||= new ROOT.TranslationManager(settingsManager);
+    await translationManager.initialize();
+    captionManager ||= new ROOT.CaptionManager(translationManager, settingsManager);
+    try { await captionManager.initialize(); }
+    catch (error) { console.warn("BTE captions unavailable", error); captionManager = null; }
   }
 
   async function primeCaptions() {
     if (!shouldActivateHere()) return;
     try {
       await ensureCore();
+      currentSettings = settingsManager.getSettings();
       if (!currentSettings?.enabled || !currentSettings?.areas?.captions) return;
-      captionManager.updateSettings(currentSettings);
+      captionManager?.updateSettings(currentSettings);
     } catch (_error) {
     }
   }
@@ -401,7 +384,7 @@
       applySettings(next).catch((error) => console.warn("BTE applySettings failed:", error));
     });
 
-    await applySettings(currentSettings);
+    await applySettings(settingsManager.getSettings());
     registerRuntimeHandlers();
     startRoutePolling();
     startContextWatch();
@@ -447,10 +430,28 @@
     }, 4000);
   }
 
+  async function boot() {
+    try { await initialize(); }
+    catch (error) {
+      console.warn("BTE startup failed", error);
+      initialized = false;
+      lastAppliedSignature = "";
+      if (!boot.retried) { boot.retried = true; setTimeout(boot, 800); }
+      else statusIndicator?.update("error");
+    }
+  }
   if (document.readyState === "loading") {
     void primeCaptions();
-    document.addEventListener("DOMContentLoaded", initialize, { once: true });
+    // A slow deferred site script need not delay the first visible text.
+    let bodyObserver;
+    const start = () => { bodyObserver?.disconnect(); return boot(); };
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+    if (document.body) start();
+    else if (typeof MutationObserver === "function") {
+      bodyObserver = new MutationObserver(() => { if (document.body) start(); });
+      bodyObserver.observe(document, { childList:true, subtree:true });
+    }
   } else {
-    initialize();
+    boot();
   }
 })();

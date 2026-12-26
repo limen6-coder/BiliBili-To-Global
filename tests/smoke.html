@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">
+<title>测试网页</title>
+<style>body {font: 16px/1.45 system-ui; color:#14213e;margin:24px auto;max-width:800px} h1 {font-size:22px} pre{white-space:pre-wrap} #result{color:#156747} </style>
+</head><body>
+<h2 data-bte-owned="1">BTE · Offline DOM regression</h2>
+<div class="feed-card"><h3 class="bili-video-card__info--tit"><a id="home" href="#watch" title="练习自由轮滑">练习<em>自由</em>轮滑</a></h3>
+<a class="bili-video-card__info--owner"><span class="bili-video-card__info--author">张三</span> <span class="bili-video-card__info--date">· 3小时前</span></a></div>
+<h1 class="video-title">视频标题</h1>
+<time>2026-12-26 16:00</time> <span class="date">2026年12月26日</span>
+<div class="bpx-player-container"><button class="bpx-player-ctrl-play" aria-label="播放">播放</button> <span class="bpx-player-setting-wrap">画质</span></div>
+<bili-comments></bili-comments>
+<p class="desc-info-text">视频简介</p>
+<div class="reply-content" contenteditable="true">正在输入</div>
+<pre id="result" data-bte-owned="1">Testing…</pre>
+<script src="../settings/Regions.js"></script>
+<script src="../settings/Settings.js"></script>
+<script src="../dom/RegionPolicy.js"></script>
+<script src="../dom/SelectionTranslator.js"></script>
+<script src="../dom/DomTranslator.js"></script>
+<script src="smoke.js"></script>
+</body></html>

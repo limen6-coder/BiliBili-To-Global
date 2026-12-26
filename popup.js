@@ -12,16 +12,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   let lastReleaseTag = null;
   let updateStatusKey = "";
 
-  const UPDATE_INFO_KEY = "bteUpdateInfoV1";
-  const GITHUB_RELEASE_API = "https://api.github.com/repos/LazyScar/BiliBili-To-English/releases/latest";
-  const GITHUB_RELEASE_PAGE = "https://github.com/LazyScar/BiliBili-To-English/releases/latest";
-  const FIREFOX_ADDON_PAGE = "https://addons.mozilla.org/en-US/firefox/addon/bilibili-to-english/";
+  const UPDATE_INFO_KEY = "btgUpdateInfoV1";
+  const GITHUB_RELEASE_API = "https://api.github.com/repos/limen6-coder/BiliBili-To-Global/releases/latest";
+  const GITHUB_RELEASE_PAGE = "https://github.com/limen6-coder/BiliBili-To-Global/releases/latest";
 
   const els = {
     appVersion: document.getElementById("appVersion"),
     enableBtn: document.getElementById("enableBtn"),
     enableLabel: document.getElementById("enableLabel"),
-    bilingualBtn: document.getElementById("bilingualBtn"),
     languageSelect: document.getElementById("languageSelect"),
     engineSelect: document.getElementById("engineSelect"),
     engineIcon: document.getElementById("engineIcon"),
@@ -56,20 +54,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateBannerSub: document.getElementById("updateBannerSub"),
     updateBannerGo: document.getElementById("updateBannerGo"),
     updateBannerClose: document.getElementById("updateBannerClose"),
-    bilingualPage: document.getElementById("bilingualPage"),
-    bilingualComments: document.getElementById("bilingualComments"),
-    bilingualDynamic: document.getElementById("bilingualDynamic"),
-    bilingualDanmaku: document.getElementById("bilingualDanmaku"),
-    bilingualCaptions: document.getElementById("bilingualCaptions"),
-    areaPage: document.getElementById("areaPage"),
-    areaComments: document.getElementById("areaComments"),
-    areaDynamic: document.getElementById("areaDynamic"),
-    areaDanmaku: document.getElementById("areaDanmaku"),
-    areaCaptions: document.getElementById("areaCaptions"),
-    areaCreatorPages: document.getElementById("areaCreatorPages"),
     cacheEnabled: document.getElementById("cacheEnabled"),
-    blurCaptionToggle: document.getElementById("blurCaptionToggle"),
-    hoverTranslateToggle: document.getElementById("hoverTranslateToggle"),
     clearCacheBtn: document.getElementById("clearCacheBtn"),
     darkModeToggle: document.getElementById("darkModeToggle"),
     saveHint: document.getElementById("saveHint"),
@@ -79,16 +64,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateBtn: document.getElementById("updateBtn"),
     verWrap: document.getElementById("verWrap"),
     verNew: document.getElementById("verNew"),
-    fitTextToggle: document.getElementById("fitTextToggle"),
     properNounsToggle: document.getElementById("properNounsToggle"),
   };
 
-  const localVersion = chrome?.runtime?.getManifest?.().version || "0.0.0";
+  const localVersion = chrome?.runtime?.getManifest?.().version_name || "2.4.4 RC5";
   let latestVersionTag = "";
   let lastCacheBytes = 0;
   els.appVersion.textContent = `v${localVersion}`;
 
-  const BILINGUAL_AREAS = ["page", "comments", "dynamic", "danmaku", "captions"];
   const ENGINE_ICONS = {
     auto:
       '<svg viewBox="0 0 24 24" width="16" height="16"><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#2f3540"/><path d="M4.5 12h3.2M7.7 12c2 0 2.2-4 4.3-4M7.7 12c2 0 2.2 4 4.3 4M7.7 12h4.3" fill="none" stroke="#8fa6ff" stroke-width="1.5" stroke-linecap="round"/><circle cx="15.6" cy="8" r="2" fill="#8fa6ff"/><circle cx="15.6" cy="12" r="2" fill="#8fa6ff" opacity=".6"/><circle cx="15.6" cy="16" r="2" fill="#8fa6ff" opacity=".35"/></svg>',
@@ -235,10 +218,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         const wasOpen = dd.classList.contains("open");
         openDropdowns.forEach((d) => d.close());
         if (!wasOpen) {
-          dd.classList.add("open");
+          const viewport=dd.closest(".view-main");
+          if(viewport){
+            const room=viewport.getBoundingClientRect().bottom-btn.getBoundingClientRect().bottom-12;
+            list.style.maxHeight=Math.max(60,Math.min(292,room))+"px";
+          }
+          dd.classList.add("open"); list.scrollTop=0;
           btn.setAttribute("aria-expanded", "true");
           if (event.detail === 0) {
-            const current = list.querySelector(".icon-dd-item.active") || list.querySelector(".icon-dd-item");
+            const current = list.querySelector(".icon-dd-item");
             if (current) current.focus();
           }
         }
@@ -247,7 +235,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !dd.classList.contains("open")) {
           event.preventDefault();
           btn.click();
-          const current = list.querySelector(".icon-dd-item.active") || list.querySelector(".icon-dd-item");
+          const current = list.querySelector(".icon-dd-item");
           if (current) current.focus();
         }
       });
@@ -343,6 +331,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function updateEngineStatusLine() {
     const el = els.engineStatus;
     if (!el) return;
+    el.title="";el.onclick=null;el.onkeydown=null;el.removeAttribute("role");el.removeAttribute("tabindex");el.style.cursor="";
     const engine = (settings && settings.engine) || "google";
     ["deepl", "baidu", "youdao", "papago"].forEach((name) => {
       const badge = document.getElementById(`${name}Needs`);
@@ -358,6 +347,22 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
     const status = lastRuntimeStatus;
+    if (status?.ok && status?.active && engine === "auto" ) {
+      el.textContent = "Auto · " + engineName(status.active);
+      el.title=({preference:"Language preference",fallback:"Fallback",availability:"Availability and response time"})[status.selectionBasis]||"";
+      el.className = "engine-status";
+      el.style.display = "block";
+      return;
+    }
+    if (status?.ok === false) {
+      el.setAttribute("role","button");el.tabIndex=0;el.style.cursor="pointer";
+      el.onkeydown=e=>{if(["Enter"," "].includes(e.key))el.click()};
+      el.onclick=()=>chrome.tabs.query({active:true,currentWindow:true,url:["*://*.bilibili.com/*","*://bilibili.com/*"]},tabs=>{
+        if(tabs[0])chrome.tabs.sendMessage(tabs[0].id,{type:"bte:retry"},()=>{void chrome.runtime.lastError;setTimeout(refreshEngineStatus,800)});
+      });
+      el.textContent = (I18N.svcUnavailable || "Unavailable") + " · ↻";
+      el.className="engine-status warn";el.style.display="block";return;
+    }
     if (!status || !status.fellBack || !status.active) {
       el.style.display = "none";
       el.textContent = "";
@@ -390,7 +395,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("errModal")?.classList.remove("open");
   }
   function maybeReportError(status) {
-    if (!status || status.ok !== false) return;
+    if (!status || status.ok !== false || settings.engine==="auto") return;
     // Only report a failure that is still current; a single failed batch minutes ago says
     // nothing about the engine now and used to pop this dialog on every popup open.
     if (!status.at || Date.now() - status.at > 2 * 60 * 1000) return;
@@ -437,6 +442,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       chrome.commands.getAll((commands) => {
         void chrome.runtime?.lastError;
         const cmd = (commands || []).find((c) => c.name === "toggle-translation");
+        document.getElementById("currentShortcut").textContent=cmd?.shortcut||"Unassigned";
         if (!cmd || !cmd.shortcut) return;
         els.enableBtn.title = (I18N.shortcutHint || "Shortcut: {k}").replace("{k}", cmd.shortcut);
       });
@@ -455,6 +461,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         chrome.tabs.sendMessage(tab.id, { type: "bte:getEngineStatus" }, (resp) => {
           void chrome.runtime?.lastError;
           lastRuntimeStatus = resp && resp.status;
+          showPageStats(lastRuntimeStatus);
           updateEngineStatusLine();
           maybeReportError(lastRuntimeStatus);
         });
@@ -498,7 +505,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (av > bv) return 1;
       if (av < bv) return -1;
     }
-    return 0;
+    const rc = v => Number(String(v).match(/[- ]rc[.-]?(\d+)$/i)?.[1] ?? Number.MAX_SAFE_INTEGER);
+    return Math.sign(rc(a)-rc(b));
   }
 
   function showHint(text, timeoutMs = 1500) {
@@ -640,7 +648,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       const v = I18N[el.getAttribute("data-i18n-aria")];
       if (v) el.setAttribute("aria-label", v);
     });
-    buildBilingualSelects();
     buildEngineDropdown();
     els.appVersion.textContent = versionLabel(localVersion);
     if (els.verNew && latestVersionTag) els.verNew.textContent = versionLabel(latestVersionTag);
@@ -653,56 +660,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (els.enableBtn && els.enableBtn.title) refreshShortcutHint();
   }
 
-  const MODE_ICONS = {
-    off: '<svg width="22" height="15" viewBox="0 0 22 15" fill="none"><rect x="1" y="5" width="20" height="4.5" rx="1.6" fill="currentColor" opacity="0.95"/></svg>',
-    stacked: '<svg width="22" height="15" viewBox="0 0 22 15" fill="none"><rect x="1" y="1.5" width="20" height="4" rx="1.4" fill="currentColor" opacity="0.32"/><rect x="1" y="9" width="20" height="4" rx="1.4" fill="currentColor" opacity="0.95"/></svg>',
-    sideBySide: '<svg width="22" height="15" viewBox="0 0 22 15" fill="none"><rect x="1" y="5" width="9" height="4.5" rx="1.5" fill="currentColor" opacity="0.32"/><rect x="12" y="5" width="9" height="4.5" rx="1.5" fill="currentColor" opacity="0.95"/></svg>',
-  };
-
-  const BILINGUAL_IDS = [
-    "bilingualPage", "bilingualComments", "bilingualDynamic", "bilingualDanmaku", "bilingualCaptions",
-  ];
-  const bilingualDropdowns = {};
-
-  function modeOptions() {
-    return [
-      { value: "off", label: I18N.modeOff || "Translation only", iconHtml: MODE_ICONS.off },
-      { value: "stacked", label: I18N.modeStacked || "Both, stacked", iconHtml: MODE_ICONS.stacked },
-      { value: "sideBySide", label: I18N.modeSide || "Both, side by side", iconHtml: MODE_ICONS.sideBySide },
-    ];
-  }
-
-  function buildBilingualSelects() {
-    const options = modeOptions();
-    BILINGUAL_IDS.forEach((id) => {
-      const select = els[id];
-      if (!select) return;
-      const current = select.value;
-      select.innerHTML = "";
-      options.forEach((mode) => {
-        const option = document.createElement("option");
-        option.value = mode.value;
-        option.textContent = mode.label;
-        select.appendChild(option);
-      });
-      if (current) select.value = current;
-      bilingualDropdowns[id] = createIconDropdown(
-        { dd: `${id}Dd`, btn: `${id}DdBtn`, list: `${id}DdList`, name: `${id}DdName`, icon: `${id}DdIcon` },
-        options,
-        (value) => {
-          if (select.value !== value) {
-            select.value = value;
-            select.dispatchEvent(new Event("change"));
-          }
-        }
-      );
-      if (bilingualDropdowns[id]) bilingualDropdowns[id].setValue(select.value || "off");
-    });
-  }
-
-  function setBilingualDropdown(id, value) {
-    if (bilingualDropdowns[id]) bilingualDropdowns[id].setValue(value || "off");
-  }
+  const renderRegions = window.BTE.Regions.mount(persist);
 
   function render(nextSettings) {
     applying = true;
@@ -725,6 +683,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     els.languageSelect.value = settings.targetLanguage || "en";
     setLanguageDropdown(settings.targetLanguage || "en");
+    const pair=document.getElementById("pair");
+    const label="zh → "+settings.targetLanguage;
+    if(pair.textContent!==label)document.getElementById("samples").replaceChildren();
+    pair.textContent=label;
+    document.getElementById("preference").value=settings.preferredEngines?.[settings.targetLanguage]||"";
     els.engineSelect.value = settings.engine || "google";
     setEngineDropdown(settings.engine || "google");
     els.deeplKey.value = settings.deepl?.apiKey || "";
@@ -737,6 +700,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     els.baiduOptimize.checked = settings.baidu?.optimizeUsage === true;
     els.baiduFallback.checked = settings.baidu?.fallback !== false;
     els.baiduMenuRow.style.display = settings.engine === "baidu" ? "flex" : "none";
+    document.getElementById("youdaoBatch").checked=settings.youdao.batch;
+    document.getElementById("youdaoQps").value=settings.youdao.qps;
+    document.getElementById("youdaoConcurrency").value=settings.youdao.concurrency;
+    document.getElementById("testYoudao").disabled=!(settings.youdao.appKey&&settings.youdao.appSecret);
     els.youdaoAppKey.value = settings.youdao?.appKey || "";
     els.youdaoAppSecret.value = settings.youdao?.appSecret || "";
     els.youdaoOptimize.checked = settings.youdao?.optimizeUsage === true;
@@ -748,32 +715,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     els.papagoFallback.checked = settings.papago?.fallback !== false;
     els.papagoMenuRow.style.display = settings.engine === "papago" ? "flex" : "none";
 
-    els.bilingualPage.value = settings.bilingual?.page || "off";
-    els.bilingualComments.value = settings.bilingual?.comments || "off";
-    els.bilingualDynamic.value = settings.bilingual?.dynamic || "off";
-    els.bilingualDanmaku.value = settings.bilingual?.danmaku || "off";
-    els.bilingualCaptions.value = settings.bilingual?.captions || "off";
-    setBilingualDropdown("bilingualPage", els.bilingualPage.value);
-    setBilingualDropdown("bilingualComments", els.bilingualComments.value);
-    setBilingualDropdown("bilingualDynamic", els.bilingualDynamic.value);
-    setBilingualDropdown("bilingualDanmaku", els.bilingualDanmaku.value);
-    setBilingualDropdown("bilingualCaptions", els.bilingualCaptions.value);
-    const anyBilingual = BILINGUAL_AREAS.some(
-      (area) => (settings.bilingual?.[area] || "off") !== "off"
-    );
-    els.bilingualBtn.classList.toggle("on", anyBilingual);
-    els.bilingualBtn.setAttribute("aria-pressed", String(anyBilingual));
-
-    els.areaPage.checked = settings.areas?.page !== false;
-    els.areaComments.checked = settings.areas?.comments !== false;
-    els.areaDynamic.checked = settings.areas?.dynamic !== false;
-    els.areaDanmaku.checked = !!settings.areas?.danmaku;
-    els.areaCaptions.checked = settings.areas?.captions !== false;
-    els.areaCreatorPages.checked = settings.areas?.creatorPages !== false;
+    renderRegions(settings);
+    const selectionName=window.BTE.SelectionTranslator.label(settings.targetLanguage);
+    for(const id of ["selectionHeading","selectionMenu","selectionLabel"])document.getElementById(id).textContent=selectionName;
+    document.getElementById("selectionHelp").textContent="Select text on Bilibili, then click Translate or press Alt + Shift + T. Press Esc to close. Selected text may be sent to a translation service.";
     els.cacheEnabled.checked = settings.cache?.enabled !== false;
-    if (els.blurCaptionToggle) els.blurCaptionToggle.checked = settings.learn?.blurCaption === true;
-    if (els.hoverTranslateToggle) els.hoverTranslateToggle.checked = settings.learn?.hoverTranslate === true;
-    if (els.fitTextToggle) els.fitTextToggle.checked = settings.learn?.fitText === true;
     if (els.properNounsToggle) els.properNounsToggle.checked = settings.learn?.properNouns === true;
     els.darkModeToggle.checked = settings.darkMode !== false;
     document.body.classList.toggle("light", settings.darkMode === false);
@@ -789,13 +735,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function persist(partial, hint) {
     if (applying) return;
-    const next = await settingsManager.update(partial);
-    render(next);
-    sendToBiliTabs({
-      type: "bte:updateSettings",
-      payload: partial,
-    });
-    showHint(hint || I18N.hintSaved || "Saved");
+    try {
+      const next = await settingsManager.update(partial);
+      render(next);
+      showHint(hint || I18N.hintSaved || "Saved");
+      return true;
+    } catch (error) {
+      console.warn("BTE save failed",error);
+      render(settings);
+      showHint("Save failed", 4000);
+      return false;
+    }
   }
 
   async function getCachedUpdateInfo() {
@@ -860,6 +810,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           Accept: "application/vnd.github+json",
         },
       });
+      if(response.status===404){
+        els.updateStatus.textContent="No public stable release found.";
+        return;
+      }
       if (!response.ok) throw new Error(`GitHub release check failed (${response.status})`);
       const data = await response.json();
       const tag = String(data?.tag_name || "").trim();
@@ -902,7 +856,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   render(settings);
   if (els.aboutVersion) els.aboutVersion.textContent = localVersion;
   if (els.installSource) els.installSource.textContent = detectInstallSource();
-  checkForUpdates();
+  // This fork checks its own releases only on explicit request.
   refreshCacheCount();
   refreshEngineStatus();
   refreshPageHint();
@@ -927,6 +881,46 @@ document.addEventListener("DOMContentLoaded", async () => {
     languageManager.switchLanguage(targetLanguage);
     persist({ targetLanguage });
   });
+  document.getElementById("preference").onchange=e=>persist({preferredEngines:{...settings.preferredEngines,[settings.targetLanguage]:e.target.value}});
+  function statsText(m){
+    const ms=v=>v==null?"—":v+" ms";
+    return "First "+ms(m.first)+" · Total "+ms(m.total)+"\nRequests "+m.requests+" · Failed "+(m.failureRate==null?"—":m.failureRate+"%");
+  }
+  function showPageStats(status){
+    const box=document.getElementById("pageStats");
+    box.textContent=Object.entries(status?.metrics||{}).filter(([,m])=>m.requests)
+      .map(([key,m])=>engineName(key)+"\n"+statsText(m)).join("\n\n")||"No requests recorded yet.";
+  }
+  document.getElementById("compare").onclick=async e=>{
+    const btn=e.currentTarget, box=document.getElementById("samples");
+    const targetLanguage=settings.targetLanguage;
+    const texts=["刚开始学的时候，我连弯都不会转。","别忘了关掉自动播放。","学会刹车，比滑得快更重要。"];
+    const names=["Microsoft","Google","Yandex"];
+    const paid=document.getElementById("testYoudao");
+    if(paid.checked && !paid.disabled)names.push("Youdao");
+    paid.checked=false;
+    box.textContent=texts.join("\n");btn.disabled=true;
+    try {
+      await Promise.all(names.map(async name=>{
+        const row=document.createElement("p");box.append(row);
+        const engine=new window.BTE[name+"Engine"](),metrics=window.BTE.measureEngine(engine);
+        const signal=AbortSignal.timeout(15000);
+        const valid=Object.assign(()=>!signal.aborted && row.isConnected,{signal});
+        const results=Array(texts.length).fill("…");
+        const draw=()=>{row.textContent=name+"\n"+statsText(metrics())+"\n"+results.join("\n");};
+        draw();
+        try{
+          const cfg=settings.youdao;
+          const opts={sourceLanguage:"zh-CN",targetLanguage,signal,valid,
+            onItem(i,v){if(valid()){results[i]=v;draw();}}};
+          if(name==="Youdao")Object.assign(opts,{youdao:cfg,youdaoAppKey:cfg.appKey,youdaoAppSecret:cfg.appSecret});
+          const out=await engine.translate(texts,opts);
+          texts.forEach((_,i)=>results[i]=out[i]||"—");
+        }catch{results.forEach((v,i)=>{if(v==="…")results[i]="—";});}
+        draw();
+      }));
+    }finally{btn.disabled=false;}
+  };
   els.engineSelect.addEventListener("change", () => {
     persist({ engine: els.engineSelect.value });
   });
@@ -955,6 +949,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   els.baiduFallback.addEventListener("change", () => {
     persist({ baidu: { fallback: els.baiduFallback.checked } });
   });
+  for(const [id,key] of [["youdaoBatch","batch"],["youdaoQps","qps"],["youdaoConcurrency","concurrency"]]){
+    document.getElementById(id).onchange=e=>persist({youdao:{[key]:key==="batch"?e.target.checked:Number(e.target.value)}});
+  }
   els.youdaoAppKey.addEventListener("change", () => {
     persist({ youdao: { appKey: els.youdaoAppKey.value.trim() } });
   });
@@ -980,33 +977,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     persist({ papago: { fallback: els.papagoFallback.checked } });
   });
 
-  els.bilingualPage.addEventListener("change", () => persist({ bilingual: { page: els.bilingualPage.value } }));
-  els.bilingualComments.addEventListener("change", () =>
-    persist({ bilingual: { comments: els.bilingualComments.value } })
-  );
-  els.bilingualDynamic.addEventListener("change", () =>
-    persist({ bilingual: { dynamic: els.bilingualDynamic.value } })
-  );
-  els.bilingualDanmaku.addEventListener("change", () =>
-    persist({ bilingual: { danmaku: els.bilingualDanmaku.value } })
-  );
-  els.bilingualCaptions.addEventListener("change", () =>
-    persist({ bilingual: { captions: els.bilingualCaptions.value } })
-  );
-
-  els.bilingualBtn.addEventListener("click", () => {
-    const anyBilingual = BILINGUAL_AREAS.some(
-      (area) => (settings.bilingual?.[area] || "off") !== "off"
-    );
-    const mode = anyBilingual ? "off" : "stacked";
-    persist({
-      bilingual: { page: mode, comments: mode, dynamic: mode, danmaku: mode, captions: mode },
-    });
-  });
-
   document.querySelectorAll("[data-open]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const panel = document.getElementById(btn.dataset.open);
+      if(btn.dataset.open==="panelAuto"){showPageStats(lastRuntimeStatus);refreshEngineStatus();}
+      if(btn.dataset.open==="panelExclude") panel.querySelectorAll("#regionList details[open]").forEach(group=>group.open=false);
       if (panel) panel.classList.add("open");
       if (btn.dataset.open === "panelSettings") refreshCacheCount();
     })
@@ -1017,27 +992,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     })
   );
 
-  els.areaPage.addEventListener("change", () => persist({ areas: { page: els.areaPage.checked } }));
-  els.areaComments.addEventListener("change", () => persist({ areas: { comments: els.areaComments.checked } }));
-  els.areaDynamic.addEventListener("change", () => persist({ areas: { dynamic: els.areaDynamic.checked } }));
-  els.areaDanmaku.addEventListener("change", () => persist({ areas: { danmaku: els.areaDanmaku.checked } }));
-  els.areaCaptions.addEventListener("change", () => persist({ areas: { captions: els.areaCaptions.checked } }));
-  els.areaCreatorPages.addEventListener("change", () =>
-    persist({ areas: { creatorPages: els.areaCreatorPages.checked } })
-  );
-
+  document.getElementById("editShortcut").onclick=()=>{
+    const url=/Edg\//.test(navigator.userAgent)?"edge://extensions/shortcuts":"chrome://extensions/shortcuts";
+    const help=document.getElementById("shortcutHelp");
+    const fallback=()=>{help.textContent=/Firefox/.test(navigator.userAgent)?"about:addons → Manage Extension Shortcuts":url;help.hidden=false;};
+    if(/Firefox/.test(navigator.userAgent))return fallback();
+    try{chrome.tabs.create({url},()=>{if(chrome.runtime.lastError)fallback()});}catch{fallback();}
+  };
   els.cacheEnabled.addEventListener("change", () => persist({ cache: { enabled: els.cacheEnabled.checked } }));
-  els.blurCaptionToggle?.addEventListener("change", () =>
-    persist({ learn: { blurCaption: els.blurCaptionToggle.checked } })
-  );
   els.properNounsToggle?.addEventListener("change", () =>
     persist({ learn: { properNouns: els.properNounsToggle.checked } })
-  );
-  els.fitTextToggle?.addEventListener("change", () =>
-    persist({ learn: { fitText: els.fitTextToggle.checked } })
-  );
-  els.hoverTranslateToggle?.addEventListener("change", () =>
-    persist({ learn: { hoverTranslate: els.hoverTranslateToggle.checked } })
   );
   els.darkModeToggle.addEventListener("change", () => persist({ darkMode: els.darkModeToggle.checked }));
 
@@ -1050,16 +1014,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     showHint(I18N.hintCacheCleared || "Cache cleared");
   });
 
-  els.githubBtn.addEventListener("click", () => openLink("https://github.com/LazyScar/BiliBili-To-English"));
-  els.docsBtn.addEventListener("click", () => openLink("https://github.com/LazyScar/BiliBili-To-English#readme"));
+  els.githubBtn.addEventListener("click", () => openLink("https://github.com/limen6-coder/BiliBili-To-Global"));
+  els.docsBtn.addEventListener("click", () => openLink("https://github.com/limen6-coder/BiliBili-To-Global#readme"));
   els.updateBtn.addEventListener("click", () => {
-    openLink(isFirefox() ? FIREFOX_ADDON_PAGE : GITHUB_RELEASE_PAGE);
+    openLink(GITHUB_RELEASE_PAGE);
   });
   els.verNew?.addEventListener("click", () => {
-    openLink(isFirefox() ? FIREFOX_ADDON_PAGE : GITHUB_RELEASE_PAGE);
+    openLink(GITHUB_RELEASE_PAGE);
   });
   els.updateBannerGo?.addEventListener("click", () => {
-    openLink(isFirefox() ? FIREFOX_ADDON_PAGE : GITHUB_RELEASE_PAGE);
+    openLink(GITHUB_RELEASE_PAGE);
   });
   els.updateBannerClose?.addEventListener("click", () => {
     updateDismissed = true;
@@ -1093,4 +1057,38 @@ document.addEventListener("DOMContentLoaded", async () => {
       showHint(I18N.updUpToDate || "Up to date");
     }
   });
+});
+
+document.addEventListener("DOMContentLoaded",()=>{
+  const tip=document.createElement("div");
+  tip.className="help-float";tip.hidden=true; document.body.appendChild(tip);
+  const hide=()=>tip.hidden=true;
+  for(const info of document.querySelectorAll(".info")){
+    info.tabIndex=0;
+    const show=()=>{
+      tip.textContent=info.querySelector(".tip")?.textContent||"";
+      tip.hidden=false;
+      const r=info.getBoundingClientRect();
+      tip.style.left=Math.max(6,Math.min(r.left-130,innerWidth-296))+"px";
+      tip.style.top=Math.max(5,Math.min(innerHeight-tip.offsetHeight-5,r.bottom+tip.offsetHeight+8<innerHeight?r.bottom+6:r.top-tip.offsetHeight-6))+"px";
+    };
+    info.onmouseenter=info.onfocus=show;
+    info.onmouseleave=info.onblur=hide;
+  }
+  document.addEventListener("scroll",hide,true);
+  function resize(){
+    hide();
+    const panel=document.querySelector(".view-panel.open");
+    if(!panel){document.body.style.height="540px";return;}
+    const main=panel.querySelector(".panel-body");
+    if(!main)return;
+    const content=Array.from(main.children).filter(x=>x.offsetHeight).at(-1);
+    if(!content)return;
+    const height=content.getBoundingClientRect().bottom-main.getBoundingClientRect().top+main.scrollTop+
+      (panel?.querySelector(".panel-head")?.offsetHeight||0)+document.body.offsetHeight-document.querySelector(".stage").offsetHeight+18;
+    document.body.style.height=Math.min(580,Math.max(320,Math.ceil(height)))+"px";
+  }
+  const observer=new MutationObserver(resize);
+  observer.observe(document.querySelector(".stage"),{subtree:true,childList:true,attributes:true,attributeFilter:["open","class"]});
+  resize();
 });

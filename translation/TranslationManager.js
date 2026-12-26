@@ -93,6 +93,58 @@
     }
   }
 
+  const playerWords=new Map(Object.entries({
+    "画质":"Quality","自动":"Auto","自动画质":"Auto","原画":"Source","流畅":"Low","标清":"SD",
+    "准高清":"SD","高清":"HD","超清":"Full HD","超高清":"UHD","极清":"UHD","超高清晰":"UHD",
+    "高清高帧率":"HD 60fps","高帧率":"High FPS","高码率":"High bitrate","高码率版":"High bitrate",
+    "杜比视界":"Dolby Vision","杜比音效":"Dolby Audio","杜比全景声":"Dolby Atmos","真彩":"True Color",
+    "臻彩":"True Color","超分辨率":"Super resolution","智能超分":"AI upscaling","清晰度":"Quality",
+    "大会员":"Premium","大会员专享":"Premium","登录后观看":"Sign in to watch","登录后可用":"Sign in",
+    "中文字幕":"Chinese subtitles","英文字幕":"English subtitles","字幕开关":"Subtitles","字幕翻译":"Translate subtitles",
+    "字幕背景":"Background","字幕比例":"Text scale","字幕字体":"Font","字幕描边":"Outline","字幕透明度":"Opacity",
+    "字体描边方式":"Outline style","描边方式":"Outline style","无描边":"None","重墨":"Heavy","投影":"Shadow",
+    "半透明背景":"Translucent background","背景色":"Background","背景色透明度":"Background opacity",
+    "顶端":"Top","底端":"Bottom","上方":"Top","下方":"Bottom","默认样式":"Default","自动切换":"Auto",
+    "超高清增强":"Enhanced UHD","高清增强":"Enhanced HD","增强":"Enhanced","智能修复":"AI enhancement",
+    "智能高清":"Smart HD","高帧率模式":"High frame rate","画质增强":"Enhance quality","画质优先":"Best quality",
+    "流畅优先":"Smooth playback","超清试看":"Preview","试看":"Preview","会员":"Premium","标准画质":"Standard",
+    "中文（中国）":"Chinese (China)","中文（简体中文）":"Chinese (Simplified)","中文（繁体中文）":"Chinese (Traditional)",
+    "简中":"Simplified Chinese","繁中":"Traditional Chinese","中文（自动识别）":"Chinese · Auto",
+    "字幕":"Subtitles","字幕设置":"Subtitle settings","字幕列表":"Subtitle list","字幕语言":"Subtitle language",
+    "选择字幕":"Select subtitles","显示字幕":"Show subtitles","关闭字幕":"Subtitles off","开启字幕":"Subtitles on",
+    "开启":"On","打开":"On","关闭":"Off","无":"None","默认":"Default","中文":"Chinese","简体":"Simplified",
+    "繁体":"Traditional","简体中文":"Chinese (Simplified)","中文（简体）":"Chinese (Simplified)","中文（繁体）":"Chinese (Traditional)",
+    "繁体中文":"Chinese (Traditional)","中文简体":"Chinese (Simplified)","中文繁体":"Chinese (Traditional)",
+    "英语":"English","英文":"English","日语":"Japanese","韩语":"Korean","法语":"French","德语":"German",
+    "西班牙语":"Spanish","俄语":"Russian","自动生成":"Auto-generated","智能字幕":"Auto captions",
+    "自动字幕":"Auto captions","自动翻译":"Auto-translate","双语字幕":"Bilingual subtitles","双语":"Bilingual",
+    "字幕大小":"Subtitle size","字幕颜色":"Text color","字幕位置":"Position","字幕样式":"Style","字幕管理":"Manage subtitles",
+    "字体大小":"Font size","字号":"Size","字体颜色":"Text color","字体":"Font","字体描边":"Outline","描边":"Outline",
+    "背景颜色":"Background","背景不透明度":"Background opacity","背景透明度":"Background opacity","不透明度":"Opacity",
+    "透明度":"Transparency","背景":"Background","位置":"Position","顶部":"Top","底部":"Bottom","居中":"Center",
+    "小":"Small","中":"Medium","大":"Large","特大":"Extra large","标准":"Standard","跟随视频":"Match video",
+    "跟随屏幕缩放":"Scale with screen","跟随播放器缩放":"Scale with player","恢复默认":"Reset","恢复默认设置":"Reset",
+    "重置":"Reset","更多设置":"More settings","反馈":"Feedback","字幕反馈":"Report issue","添加字幕":"Add subtitles",
+    "上传字幕":"Upload subtitles","下载字幕":"Download subtitles","字幕校对":"Edit subtitles","暂无字幕":"No subtitles",
+    "AI字幕":"AI captions","AI生成":"AI-generated","机器翻译":"Machine translation","原文":"Original","原语言":"Original",
+    "字幕由AI生成":"AI-generated captions","字幕由AI自动生成":"AI-generated captions","优先使用":"Prefer"
+  }));
+  function englishPlayerLabel(source){
+    const text=source.replace(/\s+/g,"").replace(/\(/g,"（").replace(/\)/g,"）");
+    if(playerWords.has(text))return playerWords.get(text);
+    const quality=text.match(/^(8K|4K|2160P|1440P|1080P|720P|480P|360P|240P|HDR(?:10)?\+?)(\+|60帧|120帧|60FPS|120FPS)?(.*)$/i);
+    if(quality){
+      const [,res,extra="",desc]=quality;
+      const suffix=extra.replace("帧","fps");
+      const detail=desc.replace(/^(?:超高清|超清|极清|准高清|高清|标清|流畅)/,"");
+      const label=playerWords.get(detail)||detail.replace(/^(60|120)帧$/,"$1fps");
+      if(!/[㐀-鿿]/.test(label))return [res,suffix,label].filter(Boolean).join(" ");
+    }
+    const lang=text.match(/^(.+?)（(自动生成|智能字幕|AI生成|机器翻译|自动翻译)）$/);
+    if(lang && playerWords.has(lang[1]))return playerWords.get(lang[1])+" · "+playerWords.get(lang[2]);
+    return null;
+  }
+
   class TranslationManager {
     constructor(settingsManager) {
       this.settingsManager = settingsManager;
@@ -113,6 +165,10 @@
         youdao: youdaoEngine,
         papago: papagoEngine,
       };
+      this.metrics={};
+      for(const [name,engine] of Object.entries(this.engines)){
+        if(engine && ROOT.measureEngine)this.metrics[name]=ROOT.measureEngine(engine);
+      }
       this.memoryCache = new LruCache(2000);
       this.persistentCache = new Map();
       this.sessionCache = new Map();
@@ -160,10 +216,15 @@
         });
       }
       this.engineHealth = {};
+      this.generation = 0;
+      this.requests=new Set();
+      this.lastHealthState={};
+      this.healthSaved = {};
+      this.termCache = new Map();
       // Failed text waits before it is retried; several callers poll.
       this.failureBackoff = new Map();
-      this.FAILURE_BACKOFF_MIN_MS = 5000;
-      this.FAILURE_BACKOFF_MAX_MS = 60000;
+      this.FAILURE_BACKOFF_MIN_MS = 1800;
+      this.FAILURE_BACKOFF_MAX_MS = 20000;
     }
 
     isBackingOff(key) {
@@ -190,6 +251,13 @@
       return this.engineHealth[name];
     }
 
+    cancelRequests(){
+      this.generation++;
+      for(const controller of this.requests)controller.abort();
+      this.requests.clear();
+      this.engineStatus=null;
+      this.notifyStatus("ok");
+    }
     noteEngineResult(name, succeeded, ms) {
       const h = this._health(name);
       if (h.ok + h.fail > 8) {
@@ -204,6 +272,38 @@
         h.fail += 1;
         h.cooldownUntil = Date.now() + Math.min(5 * 60 * 1000, 15000 * Math.min(h.fail, 8));
       }
+      h.at = Date.now();
+      if (["google","microsoft","yandex"].includes(name) &&
+          (this.lastHealthState[name]!==succeeded || !this.healthSaved[name] || h.at-this.healthSaved[name]>15000)) {
+        try {
+          this.lastHealthState[name]=succeeded;
+          this.healthSaved[name] = h.at;
+          globalThis.chrome?.storage?.local?.set({["bteHealth_"+name]:{...h}}, () => void chrome.runtime.lastError);
+        } catch (_) {}
+      }
+    }
+
+    // Per-provider observations expire quickly. No source text or URL is shared.
+    loadHealth() {
+      const local = globalThis.chrome?.storage?.local;
+      if (!local) return Promise.resolve();
+      return new Promise(resolve => {
+        const names = ["google","microsoft","yandex"];
+        const merge = (name, entry) => {
+          if (entry?.at > Date.now()-600000 && entry.at > (this.engineHealth[name]?.at || 0))
+            this.engineHealth[name] = { ...entry };
+        };
+        this.healthListener = (changes, area) => {
+          if (area === "local") names.forEach(n => merge(n, changes["bteHealth_"+n]?.newValue));
+        };
+        globalThis.chrome.storage.onChanged?.addListener(this.healthListener);
+        try {
+          local.get(names.map(n => "bteHealth_"+n), data => {
+            names.forEach(n => merge(n,data?.["bteHealth_"+n]));
+            resolve();
+          });
+        } catch (_) { resolve(); }
+      });
     }
 
     _engineScore(name) {
@@ -211,7 +311,7 @@
       const inCooldown = Date.now() < h.cooldownUntil;
       const total = h.ok + h.fail;
       const failRate = total ? h.fail / total : 0;
-      const latency = h.avgMs || 400;
+      const latency = h.avgMs || 750;
       return (inCooldown ? 1e6 : 0) + failRate * 1500 + latency;
     }
 
@@ -233,7 +333,8 @@
     }
 
     getEngineStatus() {
-      return this.engineStatus || { selected: null, active: null, fellBack: false, reason: null, ok: true, at: 0 };
+      const metrics=Object.fromEntries(Object.entries(this.metrics).map(([key,get])=>[key,get()]));
+      return {selected:null,active:null,fellBack:false,reason:null,ok:true,at:0,...this.engineStatus,metrics};
     }
 
     _recordEngineStatus(primaryEngine, usedEngineBatch, anyTranslated, threw) {
@@ -249,6 +350,8 @@
         reason = (engine && engine.lastError) || (anyTranslated ? "unavailable" : "failed");
       }
       this.engineStatus = {
+        selectionBasis: this.settings.engine!=="auto" ? "manual" : fellBack ? "fallback" :
+          (this.settings.preferredEngines?.[this.settings.targetLanguage]===active ? "preference" : "availability"),
         selected: primaryEngine,
         active: active || primaryEngine,
         fellBack,
@@ -286,10 +389,24 @@
       this.settings = await this.settingsManager.initialize();
       this.memoryCache.setLimit(this.settings.cache.maxEntries);
       // Small frames (ads, widgets) rarely translate anything: they load the saved cache on first use.
-      if (this.isSubFrame()) this.persistentLoad = null;
-      else await this.ensurePersistentCache();
+      const health = this.loadHealth();
+      // Do not hold up local UI work for a large cache or a suspended storage process.
+      if (!this.isSubFrame() && this.settings.cache.enabled) this.ensurePersistentCache();
+      await Promise.race([health, new Promise(resolve => setTimeout(resolve, 100))]);
+      this.settings = this.settingsManager.getSettings();
       this.changeUnsubscribe = this.settingsManager.onChange((nextSettings) => {
-        const prevLanguage = this.settings && this.settings.targetLanguage;
+
+        if (this.settings.learn?.properNouns !== nextSettings.learn?.properNouns || ["enabled","targetLanguage","engine","regions","bilingual","glossary","packs","preferredEngines",
+          "deepl","microsoft","youdao","papago","baidu"].some(k =>
+            JSON.stringify(this.settings[k]) !== JSON.stringify(nextSettings[k]))) {
+          this.cancelRequests();
+          this.failureBackoff.clear();
+          this.termCache.clear();
+          for (const deferred of this.pendingDeferreds) deferred.resolve(null);
+          this.pending.clear();
+          this.properNouns?.queue?.splice(0);
+        }
+        if(nextSettings.enabled && nextSettings.engine==="youdao" && (this.settings.engine!=="youdao" || !this.settings.enabled))this.preconnect("https://openapi.youdao.com");
         this.settings = nextSettings;
         if (this.properNouns) {
           this.properNouns.setEnabled(nextSettings.learn && nextSettings.learn.properNouns);
@@ -298,9 +415,6 @@
         this.memoryCache.setLimit(nextSettings.cache.maxEntries);
         if (!nextSettings.cache.enabled) {
           this.memoryCache.clear();
-        }
-        if (prevLanguage && prevLanguage !== nextSettings.targetLanguage) {
-          this.dropCachesForOtherLanguages(nextSettings.targetLanguage);
         }
         this.prunePersistentCache();
       });
@@ -314,8 +428,9 @@
 
     warmUpEngines() {
       try {
-        if (!this.settings || !this.settings.enabled) return;
+        if (!this.settings?.enabled || this.isSubFrame() || !Object.values(this.settings.regions).some(v => v === "translated" || v === "compare" || v === "both")) return;
         const engine = this.resolveEngine(this.settings, null);
+        if(engine==="youdao") this.preconnect("https://openapi.youdao.com");
         const microsoft = this.engines.microsoft;
         if (engine === "microsoft" && microsoft && typeof microsoft.ensureToken === "function") {
           Promise.resolve(microsoft.ensureToken()).catch(() => {});
@@ -324,7 +439,7 @@
         if (engine === "yandex" && yandex && typeof yandex.ensureSid === "function") {
           Promise.resolve(yandex.ensureSid(false)).catch(() => {});
         }
-        if (engine === "google") this.preconnect("https://translate.googleapis.com");
+        if (engine === "google" || (this.settings.engine === "auto" && !this._health("google").cooldownUntil)) this.preconnect("https://translate.googleapis.com");
       } catch (_error) {
       }
     }
@@ -349,6 +464,7 @@
     }
 
     destroy() {
+      if (this.healthListener) globalThis.chrome?.storage?.onChanged?.removeListener(this.healthListener);
       if (this.changeUnsubscribe) {
         this.changeUnsubscribe();
         this.changeUnsubscribe = null;
@@ -427,7 +543,7 @@
         return this.groupDigits(value);
       }
       if (long) return out;
-      return out.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+      return out;
     }
 
     countStyleFor(text) {
@@ -477,29 +593,13 @@
       return this.expandChineseCounts(normalizedRaw, this.resolveTargetLanguage(targetLanguage)) || null;
     }
 
-    preprocessInputText(text, targetLanguage) {
-      const target = this.resolveTargetLanguage(targetLanguage);
-      const counted = this.expandChineseCounts(text, target);
-      const withSlang = ROOT.Slang ? ROOT.Slang.inline(counted, target) : counted;
-      const spaced = this.applyBoundarySpacing(withSlang);
-      return this.normalizeText(spaced);
+    preprocessInputText(text) {
+      // Leave numbers, product names and colloquialisms in their original sentence.
+      return this.normalizeText(text);
     }
 
-    localAnswer(normalizedRaw, targetLanguage, area) {
-      const counted = this.localizeCountOnly(normalizedRaw, targetLanguage);
-      if (counted) return counted;
-      if (!ROOT.Slang) return null;
-      const target = this.resolveTargetLanguage(targetLanguage);
-      const line = ROOT.Slang.line(normalizedRaw, target, area);
-      if (line) return line;
-      // Nothing Chinese left once the slang is given its meaning: that already is the translation.
-      if (/[\u3400-\u9fff]/.test(normalizedRaw)) {
-        const swapped = ROOT.Slang.inline(normalizedRaw, target);
-        if (swapped !== normalizedRaw && !/[\u3400-\u9fff]/.test(swapped)) {
-          return this.postprocessTranslationText(swapped, normalizedRaw, { targetLanguage: target }) || swapped;
-        }
-      }
-      return null;
+    localAnswer(text, targetLanguage, area) {
+      return this.localizeCountOnly(text, targetLanguage) || ROOT.Slang?.line(text, targetLanguage, area) || null;
     }
 
     toTitleCase(text) {
@@ -547,7 +647,7 @@
       if (typeof value !== "string") return null;
       let out = this.normalizeWhitespacePreservingLines(this.decodeEntities(value, input));
       const target = String((options && options.targetLanguage) || "en").toLowerCase();
-      out = this.applyBoundarySpacing(out, { cjkDigits: !/^(ja|zh)/.test(target) });
+
       if (!/^(ja|zh|ko)/.test(target)) out = this.westernPunctuation(out);
       out = out
         .replace(/\s+([,.;:!?])/g, "$1")
@@ -564,113 +664,15 @@
         const restored = out.replace(/\s+([\u2460-\u2473\u2474-\u2487\u2488-\u249b])/g, "\n$1");
         if (restored.includes("\n")) out = restored.trimStart();
       }
-      out = this.repairShouting(input, out);
-      out = this.applyEnglishGrammar(out, options);
+
       out = this.applyProperNoun(input, out);
-      out = this.applyCaseShape(input, out);
-      if (options?.titleCase && this.shouldTitleCase(out)) {
+
+      if (target === "en" && options?.titleCase && this.shouldTitleCase(out)) {
         out = this.toTitleCase(out);
       }
       if (!out) return null;
       if (out === input) return null;
       return out;
-    }
-
-    applyEnglishGrammar(text, options) {
-      const target = String((options && options.targetLanguage) || "en").toLowerCase();
-      if (!target.startsWith("en")) return text;
-      let out = String(text || "");
-      if (!out) return out;
-
-      const vowelSound = (word) => {
-        const w = word.toLowerCase();
-        if (/^(hour|honest|honou?r|heir)/.test(w)) return true;
-        if (/^(uni|use|user|usu|euro|eu|one|once|ubiq)/.test(w)) return false;
-        return /^[aeiou]/.test(w);
-      };
-      out = out.replace(/\b(a|an)\s+([A-Za-z][\w'-]*)/g, (match, article, word) => {
-        if (word.length > 1 && word === word.toUpperCase()) return match;
-        const needsAn = vowelSound(word);
-        const isUpper = article[0] === article[0].toUpperCase();
-        const fixed = needsAn ? "an" : "a";
-        return (isUpper ? fixed[0].toUpperCase() + fixed.slice(1) : fixed) + " " + word;
-      });
-
-      out = out.replace(/\bi\b(?!\.\w)/g, "I");
-
-      out = out
-        .replace(/\s+([,.;:!?%])/g, "$1")
-        .replace(/([,;])(?=[^\s\d])/g, "$1 ")
-        .replace(/(\b[A-Za-z][a-z]+[.!?])(?=[A-Z][a-z])/g, "$1 ")
-        .replace(/([a-z][!?])(?=[a-z])/g, "$1 ")
-        .replace(/\s{2,}/g, " ")
-        .replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
-        .trim();
-
-      const abbreviation = /(?:\b(?:[A-Za-z]\.){1,3}|\b(?:vs|etc|approx|ep|vol|no|mr|mrs|ms|dr|st|feat|ft)\.)\s+$/i;
-      out = out.replace(/([.!?]\s+|\n)([a-z])/g, (m, lead, ch, offset) => {
-        if (lead.charAt(0) === "." && abbreviation.test(out.slice(0, offset + lead.length))) return m;
-        return lead + ch.toUpperCase();
-      });
-
-      return out;
-    }
-
-    // Batched lines sometimes come back in ALL CAPS; the source was not shouting, so neither is the line.
-    // The whole reply in capitals (a batch the translator shouted): short items can't be judged alone.
-    batchShouted(outputs, items) {
-      let letters = 0;
-      let upper = 0;
-      let sourceUpper = 0;
-      (outputs || []).forEach((out, i) => {
-        const found = String(out || "").match(/[A-Za-z]/g) || [];
-        letters += found.length;
-        upper += found.filter((c) => c <= "Z").length;
-        sourceUpper += (String((items[i] && items[i].text) || "").match(/[A-Z]/g) || []).length;
-      });
-      return letters >= 8 && upper / letters >= 0.9 && sourceUpper < upper / 4;
-    }
-
-    repairShouting(input, output, force) {
-      if (!output || !/[A-Z]{2}/.test(output)) return output;
-      if (force) {
-        const keepAll = new Set((String(input || "").match(/[A-Z][A-Z0-9]+/g) || []).map((w) => w.toLowerCase()));
-        const lowered = String(output).toLowerCase().replace(/[a-z][a-z0-9]*/g, (w) => (keepAll.has(w) ? w.toUpperCase() : w));
-        return lowered.replace(/\bi(?=\b|'(?:m|ll|ve|d)\b)/g, "I").replace(/(^\s*|[.!?…]\s+|\n\s*)([a-z])/g, (_m, lead, ch) => lead + ch.toUpperCase());
-      }
-      if (!/[A-Z]{3}/.test(output)) return output;
-      const src = String(input || "");
-      const srcLetters = src.match(/[A-Za-z]/g) || [];
-      if (srcLetters.length >= 6 && srcLetters.filter((c) => c <= "Z").length / srcLetters.length >= 0.8) return output;
-      const keep = new Set((src.match(/[A-Z][A-Z0-9]+/g) || []).map((w) => w.toLowerCase()));
-      return String(output).split("\n").map((line) => {
-        const letters = line.match(/[A-Za-z]/g) || [];
-        const words = line.match(/[A-Za-z]+/g) || [];
-        if (letters.length < 6 || words.length < 2) return line;
-        if (letters.filter((c) => c <= "Z").length / letters.length < 0.8) return line;
-        return line
-          .toLowerCase()
-          .replace(/[A-Za-z][A-Za-z0-9]*/g, (w) => (keep.has(w) ? w.toUpperCase() : w))
-          .replace(/\bi(?=\b|'(?:m|ll|ve|d)\b)/g, "I")
-          .replace(/(^\s*|[.!?…]\s+)([a-z])/g, (_m, lead, ch) => lead + ch.toUpperCase());
-      }).join("\n");
-    }
-
-    applyCaseShape(input, output) {
-      if (!input || !output) return output;
-      const inFirst = input.trim().charAt(0);
-      const outTrimmed = output.trim();
-      const outFirst = outTrimmed.charAt(0);
-      if (!inFirst || !outFirst) return output;
-      if (/[A-Z]/.test(inFirst) && /[a-z]/.test(outFirst)) {
-        return outFirst.toUpperCase() + outTrimmed.slice(1);
-      }
-      if (/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff]/.test(inFirst) && /[a-z]/.test(outFirst)) {
-        const firstWord = outTrimmed.split(/\s/)[0];
-        if (/^[a-z]+[A-Z]/.test(firstWord) || /[./]/.test(firstWord)) return output;
-        return outFirst.toUpperCase() + outTrimmed.slice(1);
-      }
-      return output;
     }
 
     buildResult(translation, source, fromCache) {
@@ -683,7 +685,7 @@
     }
 
     buildKey(engine, sourceLanguage, targetLanguage, text) {
-      return `${engine}::${sourceLanguage || "auto"}::${targetLanguage}::${text}`;
+      return `v4-${engine}::${sourceLanguage || "auto"}::${targetLanguage}::${text}`;
     }
 
     getDictionaryTranslation(text) {
@@ -729,9 +731,12 @@
       }
 
       if (selected === "auto") {
-        const keyless = ["google", "microsoft", "yandex"]
+        // Prefer a structured array API on a cold start, then use measured availability.
+        const keyless = ["microsoft", "google", "yandex"]
           .filter((name) => this.engines[name])
           .sort((a, b) => this._engineScore(a) - this._engineScore(b));
+        const preferred=settings.preferredEngines?.[options?.targetLanguage || settings.targetLanguage];
+        if(keyless.includes(preferred) && this._health(preferred).cooldownUntil<=Date.now()) add(preferred);
         keyless.forEach(add);
         ["deepl", "baidu", "youdao", "papago"]
           .filter((name) => this.engines[name] && isConfigured(name))
@@ -838,30 +843,11 @@
       }
     }
 
-    dropCachesForOtherLanguages(targetLanguage) {
-      const lang = String(targetLanguage || "");
-      if (!lang) return;
-      const matches = (key) => String(key).split("::")[2] === lang;
-      for (const [key, entry] of this.sessionCache) {
-        if (!matches(key)) {
-          this.sessionBytes -= entry.bytes;
-          this.sessionCache.delete(key);
-        }
-      }
-      this.persistentCache.forEach((entry, key) => {
-        if (matches(key)) return;
-        this.persistBytes -= this._entryBytes(key, entry && entry.value);
-        this.persistentCache.delete(key);
-      });
-      if (this.persistBytes < 0) this.persistBytes = 0;
-      this.memoryCache.clear();
-      this.schedulePersist();
-    }
-
     lookupCache(key) {
+      if (!this.settings?.cache?.enabled) return undefined;
       const sessionEntry = this.sessionCache.get(key);
       if (sessionEntry !== undefined) {
-        if (Date.now() - sessionEntry.at <= this.SESSION_TTL_MS) return sessionEntry.value;
+        if (Date.now() < sessionEntry.until) return sessionEntry.value;
         this.sessionBytes -= sessionEntry.bytes;
         this.sessionCache.delete(key);
       }
@@ -902,12 +888,8 @@
       return this.repairCachedCase(key, persistentHit);
     }
 
-    repairCachedCase(key, entry) {
-      const value = entry.value;
-      if (value === NEGATIVE_CACHE_SENTINEL || !/[A-Z]{3}/.test(value)) return value;
-      const fixed = this.repairShouting(this._keyText(key), value);
-      if (fixed !== value) entry.value = fixed;
-      return fixed;
+    repairCachedCase(_key, entry) {
+      return entry.value;
     }
 
     isWorthPersisting(sourceText, area) {
@@ -931,18 +913,17 @@
     }
 
     storeCache(key, value, ttlMsOverride, options) {
-      if (value == null) {
-        return;
-      }
+      if (value == null || !this.settings?.cache?.enabled) return;
       const bytes = this._entryBytes(key, value);
       const priorSession = this.sessionCache.get(key);
       if (priorSession) {
         this.sessionBytes -= priorSession.bytes;
         this.sessionCache.delete(key);
       }
-      this.sessionCache.set(key, { value, at: Date.now(), bytes });
+      this.sessionCache.set(key, { value, at: Date.now(), until: Date.now()+Math.min(this.SESSION_TTL_MS,ttlMsOverride || this.settings.cache.ttlMs), bytes });
       this.sessionBytes += bytes;
       this.pruneSessionCache();
+      if(options?.sessionOnly)return;
       if (!this.settings || !this.settings.cache || !this.settings.cache.enabled) return;
       const existing = this.persistentCache.get(key);
       const isNegative = value === NEGATIVE_CACHE_SENTINEL;
@@ -1046,6 +1027,7 @@
     }
 
     async clearAllCaches() {
+      this.cancelRequests();
       this.settlePendingWork();
       this.sessionCache.clear();
       this.sessionBytes = 0;
@@ -1071,7 +1053,8 @@
     }
 
     buildBatches(items, engine) {
-      const maxItems = engine?.maxItemsPerRequest || 25;
+      const single=engine?.name==="youdao" && !this.settings.youdao?.batch;
+      const maxItems = single ? Math.min(4,this.settings.youdao?.qps||5) : engine?.maxItemsPerRequest || 25;
       const maxChars = engine?.maxCharsPerRequest || 4000;
       const batches = [];
       let current = [];
@@ -1100,7 +1083,7 @@
       const engineOptions = {
         sourceLanguage: options.sourceLanguage || "auto",
         targetLanguage: options.targetLanguage || "en",
-        priority: options.priority,
+        priority: options.priority, valid:options.valid, signal:options.valid?.signal,
       };
       if (engineName === "deepl") {
         engineOptions.deeplApiKey = this.settings.deepl.apiKey;
@@ -1113,12 +1096,15 @@
         engineOptions.baiduAppid = this.settings.baidu?.appid || "";
         engineOptions.baiduSecret = this.settings.baidu?.secret || "";
       } else if (engineName === "youdao") {
+        engineOptions.youdao=this.settings.youdao;
+        engineOptions.onItem=options.onItem;
         engineOptions.youdaoAppKey = this.settings.youdao?.appKey || "";
         engineOptions.youdaoAppSecret = this.settings.youdao?.appSecret || "";
       } else if (engineName === "papago") {
         engineOptions.papagoClientId = this.settings.papago?.clientId || "";
         engineOptions.papagoClientSecret = this.settings.papago?.clientSecret || "";
       }
+      if (options.valid?.() === false) throw new Error("Obsolete translation");
       const output = await engine.translate(texts, engineOptions);
       if (!Array.isArray(output)) {
         return new Array(texts.length).fill(null);
@@ -1126,72 +1112,79 @@
       return output;
     }
 
-    async translateBatchWithFallback(engineChain, batchTexts, options) {
-      const values = new Array(batchTexts.length).fill(null);
-      const usedEngine = new Array(batchTexts.length).fill(null);
-      let unresolved = batchTexts.map((_text, index) => index);
-      let threw = false;
-      let threwHard = false;
-      let lastError = null;
-      let lastErrorEngine = null;
-      for (const engineName of engineChain) {
-        if (!unresolved.length) break;
-        const subsetTexts = unresolved.map((idx) => batchTexts[idx]);
-        let subsetOut = new Array(subsetTexts.length).fill(null);
-        let threwThisEngine = false;
-        const startedAt = Date.now();
-        try {
-          subsetOut = await this.callEngine(engineName, subsetTexts, { ...options, priority: options.priority });
-          const producedAny = subsetOut.some(Boolean);
-          // All-null without an error means "nothing to translate", which says nothing about the
-          // engine's health, so it must not push the engine into cooldown.
-          if (producedAny || subsetOut.partialFailure) {
-            this.noteEngineResult(engineName, producedAny, Date.now() - startedAt);
-          }
-          if (subsetOut.partialFailure) {
-            // Some of this engine's requests failed: its nulls are errors, so hand them to the
-            // next engine and keep them out of the negative cache.
-            threw = true;
-            threwThisEngine = true;
-            const engine = this.engines[engineName];
-            lastError = new Error((engine && engine.lastError) || "partial failure");
-            lastError.status = 503;
-            lastErrorEngine = engineName;
-          }
-        } catch (error) {
-          this.noteEngineResult(engineName, false, Date.now() - startedAt);
+    async translateBatchWithFallback(engineChain, items, options) {
+      const values = items.map(() => null);
+      const usedEngine = items.map(() => null);
+      let missing = items.map((_,i) => i);
+      let threw = false, lastError;
+      for (const name of engineChain) {
+        if (!missing.length || !options.valid()) break;
+        const engine = this.engines[name];
+        if (options.auto && this._health(name).cooldownUntil > Date.now()) {
           threw = true;
-          threwThisEngine = true;
-          if (!(Number(error?.status) > 0)) threwHard = true;
+          continue;
+        }
+        const start = Date.now();
+        let timer, expired = false;
+        const controller=new AbortController();
+        this.requests.add(controller);
+        const valid = () => !expired && !controller.signal.aborted && options.valid();
+        valid.signal=controller.signal;
+        try {
+          const input = missing.map(i => items[i].text);
+          const keyless = ["google","microsoft","yandex"].includes(name) && !(name === "microsoft" && this.settings.microsoft.useAzure);
+          const timeout = keyless ? 4800 : 18000;
+          const output = await Promise.race([
+            this.callEngine(name,input,{...options,valid,onItem:(j,raw)=>{
+              if(!valid())return;
+              const i=missing[j],item=items[i];
+              const value=ROOT.Terms.restore(this.postprocessTranslationText(raw,item.text,options),item.values);
+              if(!value||value===item.source||values[i])return;
+              values[i]=value;usedEngine[i]=name;options.onResult(item,value,name);
+            }}),
+            new Promise((_,reject) => { timer = setTimeout(() => {
+              expired = true;controller.abort();
+              reject(Object.assign(new Error("Translation timed out"),{reason:"timeout"}));
+            },timeout); })
+          ]);
+          if (!options.valid()) break;
+          if (!Array.isArray(output) || output.length !== input.length) throw new Error("Misaligned translation batch");
+          const retry = [];
+          let ok = 0;
+          missing.forEach((i,j) => {
+            const item = items[i];
+            if(values[i]){ok++;return;}
+            const raw = output[j];
+            // Successful no-op results (e.g. borrowed names) do not justify three more requests.
+            if (raw == null && engine.reportsErrors && !output.partialFailure && !item.values.length) return;
+            const cleaned = typeof raw === "string" && raw.trim() ?
+              this.postprocessTranslationText(raw,item.text,options) : null;
+            const translation = ROOT.Terms.restore(cleaned, item.values);
+            if (!translation || translation === item.source) {
+              retry.push(i);
+              return;
+            }
+            ok++;
+            values[i] = translation;
+            usedEngine[i] = name;
+            options.onResult(item, translation, name);
+          });
+          if (retry.length && (output.partialFailure || retry.some(i => items[i].values.length))) threw = true;
+          if (ok || output.partialFailure) this.noteEngineResult(name, !!ok, Date.now()-start);
+          missing = retry;
+        } catch (error) {
+          if (!options.valid()) break;
+          missing=missing.filter(i=>!values[i]);
           lastError = error;
-          lastErrorEngine = engineName;
-        }
-        const nextUnresolved = [];
-        let produced = 0;
-        unresolved.forEach((originalIndex, subsetIndex) => {
-          const translated = subsetOut[subsetIndex];
-          if (translated) {
-            produced += 1;
-            values[originalIndex] = translated;
-            usedEngine[originalIndex] = engineName;
-          } else {
-            nextUnresolved.push(originalIndex);
-          }
-        });
-        unresolved = nextUnresolved;
-        const engine = this.engines[engineName];
-        // Engines that raise on every real failure (Google) return null only for text that needs
-        // no translation, so asking the next engine about it would just waste a request.
-        if (!threwThisEngine && engine && engine.reportsErrors) {
-          unresolved = [];
-          break;
-        }
-        if (!threwThisEngine && produced > 0) {
-          unresolved = [];
-          break;
+          threw = true;
+          if (error.reason) engine.lastError = error.reason;
+          this.noteEngineResult(name,false,Date.now()-start);
+        } finally {
+          clearTimeout(timer);this.requests.delete(controller);
+          expired = true;
         }
       }
-      return { values, usedEngine, threw, threwHard, lastError, lastErrorEngine };
+      return {values,usedEngine,threw,lastError};
     }
 
     async runWithConcurrency(tasks, concurrency) {
@@ -1202,7 +1195,7 @@
           const index = cursor;
           cursor += 1;
           if (index >= tasks.length) break;
-          output[index] = await tasks[index]();
+          try { output[index] = await tasks[index](); } catch (e) { console.warn("BTE batch failed",e); }
         }
       });
       await Promise.allSettled(workers);
@@ -1213,7 +1206,7 @@
       const payload = {
         targetLanguage: options?.targetLanguage || "",
         sourceLanguage: options?.sourceLanguage || "auto",
-        area: options?.area || "page",
+        area: options?.area || "page", region:options?.region,
         engine: options?.engine || "",
         engineOnly: !!options?.engineOnly,
         skipDictionary: !!options?.skipDictionary,
@@ -1263,47 +1256,83 @@
       );
     }
 
-    peekCached(text, options) {
-      if (this.settings && this.settings.enabled === false) {
-        return this.buildResult(null, null, false);
+    lookupText(text, options, chain) {
+      const lang = options.targetLanguage || this.settings.targetLanguage;
+      const source = this.normalizeText(text);
+      const hit = (value, engine) => ({result:this.buildResult(value,engine,true)});
+      if (!source || !this.settings.enabled) return hit(null,null);
+      const fixed=ROOT.Regions.groups.interface.includes(options.region) && !["ads","tab","creatorPages"].includes(options.region);
+      if(fixed){
+        if(options.region==="playerMenu" && lang==="en"){
+          const label=englishPlayerLabel(source);
+          if(label)return hit(label,"dict");
+        }
+        if(options.region==="categories" && lang==="en"){
+          const label=({
+            "更多":"More","全部分区":"All categories","全部频道":"All channels","分区":"Categories","番剧":"Anime",
+            "国创":"Donghua","动画":"Animation","漫画":"Comics","纪录片":"Docs","电影":"Movies","电视剧":"TV",
+            "综艺":"Variety","游戏":"Gaming","鬼畜":"Remixes","音乐":"Music","舞蹈":"Dance","影视":"Film & TV",
+            "娱乐":"Entertainment","知识":"Knowledge","科技":"Tech","数码":"Digital","资讯":"News","美食":"Food",
+            "汽车":"Cars","时尚":"Fashion","美妆":"Beauty","动物圈":"Animals","动物":"Animals","萌宠":"Pets",
+            "生活":"Lifestyle","搞笑":"Comedy","运动":"Sports","体育":"Sports","旅游":"Travel","旅行":"Travel",
+            "户外":"Outdoors","绘画":"Art","手工":"Crafts","健身":"Fitness","三农":"Rural life","家装房产":"Home",
+            "亲子":"Parenting","健康":"Health","情感":"Relationships","兴趣生活":"Hobbies","生活经验":"Life tips",
+            "公益":"Charity","小剧场":"Short dramas","短剧":"Short dramas","电竞":"Esports","虚拟UP主":"VTubers",
+            "人工智能":"AI","科学":"Science","人文历史":"History","时尚美妆":"Beauty","科技数码":"Tech","校园":"Campus",
+            "舞台":"Stage","国创区":"Donghua","单机游戏":"PC & console","网络游戏":"Online games","手机游戏":"Mobile games",
+            "桌游棋牌":"Tabletop","绘画手书":"Art","日常":"Daily life","穿搭":"Style","职业职场":"Careers","社科法律心理":"Society"
+          })[source.replace(/\s+/g,"")];
+          if(typeof label==="string")return hit(label,"dict");
+        }
+        if(options.region==="danmakuHeader" && lang==="en" && /^(弹幕列表|彈幕列表)/.test(source))
+          return hit(source.replace(/^(弹幕列表|彈幕列表)/,"Danmaku list"),"dict");
+        const special=lang==="en" && ({
+          "订阅":options.region==="navigation"?"Subscriptions":"Subscribe",
+          "订阅合集":"Subscribe","订阅本合集":"Subscribe","已订阅合集":"Subscribed","取消订阅合集":"Unsubscribe","收藏合集":"Save","直播":"Live","消息":"Inbox","我的消息":"Inbox","发消息":"Message",
+          "个人中心":"Profile","我的收藏":"Saved","播放历史":"History","稍后再看":"Watch later"
+        })[source];
+        if(typeof special==="string") return hit(special,"dict");
+        return hit(this.getDictionaryTranslation(source)?.trim()||null,"dict");
       }
-      const raw = typeof text === "string" ? text : "";
-      const normalizedRaw = this.normalizeText(raw);
-      if (!normalizedRaw) return this.buildResult(null, null, false);
-      const prepared = this.preprocessInputText(normalizedRaw, options && options.targetLanguage);
-      if (!prepared) return this.buildResult(null, null, false);
-      const countOnly = this.localAnswer(normalizedRaw, options && options.targetLanguage, options && options.area);
-      if (countOnly) return this.buildResult(countOnly, "local", false);
-      const name = this.officialName(normalizedRaw);
-      if (name) return this.buildResult(name, "names", false);
-      if (!(options && options.skipDictionary)) {
-        const dictHit = this.getDictionaryTranslation(normalizedRaw) || this.getDictionaryTranslation(prepared);
-        if (dictHit) {
-          const normalizedDict = this.postprocessTranslationText(dictHit, prepared, options) || dictHit;
-          return this.buildResult(normalizedDict, "dict", false);
+      if(!this.termCache.has(lang)){
+        const packs=(this.settings.packs||[]).filter(p=>p.enabled&&p.lang===lang).reverse().map(p=>p.text);
+        this.termCache.set(lang,ROOT.Terms.compile([...packs,this.settings.glossary?.[lang]].join("\n")));
+      }
+      const glossary = this.termCache.get(lang);
+      if (glossary.terms.has(source)) return hit(glossary.terms.get(source),"glossary");
+      const item = ROOT.Terms.prepare(source, glossary, options.region === "mention");
+      if (item.local) return hit(item.local,"local");
+      if (!item.values.length) {
+        const local = this.localAnswer(source,lang,options.area);
+        if (local) return hit(local,"local");
+        const prose = ROOT.Regions.groups.content.includes(options.region) || ["inputPreview","suggestions"].includes(options.region) || options.area === "captions" || options.area === "comments" ||
+          ["home","video","description","related","search","dynamic","article","episodes","uploader","username"].includes(options.region);
+        if (!options.skipDictionary && !prose) {
+          const dict = this.getDictionaryTranslation(source);
+          if (dict) return hit(dict,"dict");
+        }
+        const name = ["inputPreview","selection"].includes(options.area) ? null : this.officialName(source);
+        if (name) return hit(name,"names");
+      }
+      if (options.skipKnownTranslated !== false && this.isKnownTranslated(source,lang)) return hit(null,"known");
+      // Protected values are restored per caller. Never persist them in shared translation logs.
+      const src = (options.sourceLanguage || "auto") + (options.titleCase ? "-tag" : "");
+      const cacheSource=item.values.length?JSON.stringify([source,item.body,item.values]):source;
+      const keyFor = name => this.buildKey(name,src+(item.values.length?"-protected":""),lang,cacheSource);
+      if (!["inputPreview","selection"].includes(options.area)) {
+        const choices = (options.engine || this.settings.engine) === "auto" ? chain : chain.slice(0,1);
+        for (const engine of choices) {
+          const cached = this.lookupCache(keyFor(engine));
+          if (cached !== undefined) return hit(cached === NEGATIVE_CACHE_SENTINEL ? null : cached, engine);
         }
       }
-      if (!this.ready || !this.settings) return this.buildResult(null, null, false);
-      const targetLanguage =
-        (options && options.targetLanguage) ||
-        this.settings.targetLanguage ||
-        (window.languageManager && window.languageManager.getCurrentLanguage
-          ? window.languageManager.getCurrentLanguage()
-          : "en");
-      const sourceLanguage = (options && options.sourceLanguage) || "auto";
-      const chain = this.resolveEngineChain(this.settings, options);
-      if (!chain.length) return this.buildResult(null, null, false);
-      for (const engineName of chain) {
-        const key = this.buildKey(engineName, sourceLanguage, targetLanguage, prepared);
-        const cached = this.lookupCache(key);
-        if (cached === NEGATIVE_CACHE_SENTINEL) {
-          return this.buildResult(null, engineName, true);
-        }
-        if (cached !== undefined) {
-          return this.buildResult(cached, engineName, true);
-        }
-      }
-      return this.buildResult(null, null, false);
+      return {source, text:item.body, values:item.values, keyFor};
+    }
+
+    peekCached(text, options = {}) {
+      if (!this.settings?.enabled) return this.buildResult(null,null,false);
+      return this.lookupText(text,options,this.resolveEngineChain(this.settings,options)).result ||
+        this.buildResult(null,null,false);
     }
 
     async translate(text, options) {
@@ -1324,214 +1353,92 @@
       return this.persistentLoad;
     }
 
-    async translateMany(texts, options) {
+    async translateMany(texts, options = {}) {
+      const gen = this.generation;
       await this.initialize();
-      await this.ensurePersistentCache();
       const settings = this.settings;
-      const targetLanguage =
-        (options && options.targetLanguage) ||
-        settings.targetLanguage ||
-        (window.languageManager && window.languageManager.getCurrentLanguage
-          ? window.languageManager.getCurrentLanguage()
-          : "en");
-      const sourceLanguage = (options && options.sourceLanguage) || "auto";
-      const engineChain = this.resolveEngineChain(settings, options);
-      const primaryEngine = engineChain[0] || null;
-      const results = new Array(texts.length).fill(null).map(() => this.buildResult(null, null, false));
-      if (!settings.enabled) {
-        return results;
+      const valid = () => gen === this.generation && settings.enabled && options.valid?.() !== false &&
+        (options.area !== "captions" || settings.areas.captions || options.region === "captions");
+      const results = texts.map(() => this.buildResult(null,null,false));
+      if (!valid()) return results;
+      if (settings.cache.enabled) {
+        await Promise.race([this.ensurePersistentCache(), new Promise(resolve => setTimeout(resolve,120))]);
       }
-
-      const waits = [];
-      const newItemsByKey = new Map();
-      for (let index = 0; index < texts.length; index += 1) {
-        const raw = typeof texts[index] === "string" ? texts[index] : "";
-        const normalizedRaw = this.normalizeText(raw);
-        if (!normalizedRaw) continue;
-        const prepared = this.preprocessInputText(normalizedRaw, targetLanguage);
-        if (!prepared) continue;
-        const countOnly = this.localAnswer(normalizedRaw, options && options.targetLanguage, options && options.area);
-        if (countOnly) {
-          results[index] = this.buildResult(countOnly, "local", false);
-          if (typeof options?.onPartial === "function") {
-            options.onPartial({ source: prepared, translation: countOnly, engine: "local" });
-          }
-          continue;
+      if (!valid()) return results;
+      const lang = options.targetLanguage || settings.targetLanguage;
+      const chain = this.resolveEngineChain(settings, options);
+      const primary = chain[0];
+      const auto = (options.engine || settings.engine) === "auto";
+      const fresh = [], waits = [];
+      const publish = (i, result) => {
+        if (!valid() || !result) return;
+        results[i] = result;
+        if (result.translation) {
+          this.rememberKnownTranslated(result.translation,lang);
+          try { options.onPartial?.({source:texts[i],translation:result.translation,engine:result.engine}); }
+          catch(e) { console.warn("BTE render failed", e); }
         }
-        if ((options && options.skipKnownTranslated !== false) && this.isKnownTranslated(prepared, targetLanguage)) {
-          continue;
+      };
+      texts.forEach((text,i) => {
+        const item = this.lookupText(text,options,chain);
+        if (item.result) return publish(i,item.result);
+        if (!primary) {
+          const selected = options.engine || settings.engine;
+          this.engineStatus = { selected, active:null, ok:false, reason:"missing-credentials", at:Date.now() };
+          this.notifyStatus("error");
+          return;
         }
-        if (!(options && options.skipDictionary)) {
-          const dictHit = this.getDictionaryTranslation(normalizedRaw) || this.getDictionaryTranslation(prepared);
-          if (dictHit) {
-            const normalizedDict = this.postprocessTranslationText(dictHit, prepared, options) || dictHit;
-            results[index] = this.buildResult(normalizedDict, "dict", false);
-            this.rememberKnownTranslated(normalizedDict, targetLanguage);
-            if (typeof options?.onPartial === "function") {
-              options.onPartial({
-                source: prepared,
-                translation: normalizedDict,
-                engine: "dict",
-              });
-            }
-            continue;
-          }
-        }
-        const name = this.officialName(normalizedRaw);
-        if (name) {
-          results[index] = this.buildResult(name, "names", false);
-          if (typeof options?.onPartial === "function") options.onPartial({ source: prepared, translation: name, engine: "names" });
-          continue;
-        }
-        if (!primaryEngine) continue;
-        let cacheHit = false;
-        for (const engineName of engineChain) {
-          const key = this.buildKey(engineName, sourceLanguage, targetLanguage, prepared);
-          const cached = this.lookupCache(key);
-          if (cached === NEGATIVE_CACHE_SENTINEL) {
-            cacheHit = true;
-            break;
-          }
-          if (cached !== undefined) {
-            results[index] = this.buildResult(cached, engineName, true);
-            if (cached) this.rememberKnownTranslated(cached, targetLanguage);
-            if (cached && typeof options?.onPartial === "function") {
-              options.onPartial({
-                source: prepared,
-                translation: cached,
-                engine: engineName,
-              });
-            }
-            cacheHit = true;
-            break;
-          }
-        }
-        if (cacheHit) continue;
-        const key = this.buildKey(primaryEngine, sourceLanguage, targetLanguage, prepared);
-        if (this.isBackingOff(key)) continue;
-        if (this.pending.has(key)) {
-          waits.push(
-            this.pending.get(key).then((value) => {
-              results[index] = this.buildResult(value, primaryEngine, true);
-              if (value) this.rememberKnownTranslated(value, targetLanguage);
-            })
-          );
-          continue;
-        }
-        if (!newItemsByKey.has(key)) {
-          newItemsByKey.set(key, { key, text: prepared, indexes: [] });
-        }
-        newItemsByKey.get(key).indexes.push(index);
-      }
-
-      if (!primaryEngine || newItemsByKey.size === 0) {
-        if (waits.length) {
-          await Promise.all(waits);
-        }
-        return results;
-      }
-
-      const newItems = Array.from(newItemsByKey.values());
-      const deferredByKey = new Map();
-      newItems.forEach((item) => {
-        const deferred = createDeferred();
-        this.pendingDeferreds.add(deferred);
-        const wrapped = deferred.promise.finally(() => {
-          this.pending.delete(item.key);
-          this.pendingDeferreds.delete(deferred);
-        });
-        this.pending.set(item.key, wrapped);
-        deferredByKey.set(item.key, deferred);
-        item.indexes.forEach((index) => {
-          waits.push(
-            wrapped.then((value) => {
-              results[index] = this.buildResult(value, primaryEngine, false);
-              if (value) this.rememberKnownTranslated(value, targetLanguage);
-            })
-          );
-        });
-      });
-
-      const engine = this.engines[primaryEngine];
-      const batches = this.buildBatches(newItems, engine);
-      const tasks = batches.map((batch) => async () => {
-        const batchTexts = batch.map((item) => item.text);
-        let translatedBatch = new Array(batch.length).fill(null);
-        let usedEngineBatch = new Array(batch.length).fill(primaryEngine);
-        let batchThrew = false;
-        let batchThrewHard = false;
-        let batchError = null;
-        let batchErrorEngine = null;
-        try {
-          const t0 = Date.now();
-          const fallbackOutput = await this.translateBatchWithFallback(engineChain, batchTexts, {
-            targetLanguage,
-            sourceLanguage,
-            priority: options?.priority,
+        const id = JSON.stringify([item.keyFor(primary),chain,options.region || options.area,options.scope,item.values]);
+        if (this.isBackingOff(id)) return;
+        if (!this.pending.has(id)) {
+          const deferred = createDeferred();
+          this.pendingDeferreds.add(deferred);
+          const promise = deferred.promise.finally(() => {
+            if (this.pending.get(id) === promise) this.pending.delete(id);
+            this.pendingDeferreds.delete(deferred);
           });
-          this._recordBatchDuration(Date.now() - t0);
-          translatedBatch = fallbackOutput.values;
-          usedEngineBatch = fallbackOutput.usedEngine;
-          batchThrew = fallbackOutput.threw;
-          batchThrewHard = fallbackOutput.threwHard;
-          batchError = fallbackOutput.lastError;
-          batchErrorEngine = fallbackOutput.lastErrorEngine;
-        } catch (error) {
-          batchThrew = true;
-          batchThrewHard = true;
-          batchError = error;
+          this.pending.set(id,promise);
+          fresh.push({...item,id,deferred});
         }
-        const anyTranslated = translatedBatch.some(Boolean);
-        this._recordEngineStatus(primaryEngine, usedEngineBatch, anyTranslated, batchThrew);
-        if (anyTranslated) {
-          this._failStreak = 0;
-          this.notifyStatus(batchThrew && !batchThrewHard ? "busy" : "ok");
-        } else if (batchThrewHard) {
-          this._failStreak += 1;
-          if (this._failStreak >= this._statusErrorThreshold) {
-            this.notifyStatus("error");
-          }
-        } else if (batchThrew) {
-          this.notifyStatus("busy");
-        }
-        if (!anyTranslated && batchThrew && batchError) {
-          this._warnEngineThrottled(batchErrorEngine || "translation", batchError);
-        }
-        const shoutedBatch = this.batchShouted(translatedBatch, batch);
-        batch.forEach((item, index) => {
-          let raw = translatedBatch[index];
-          if (shoutedBatch && typeof raw === "string") raw = this.repairShouting(item.text, raw, true);
-          const normalized = this.postprocessTranslationText(raw, item.text, options);
-          if (normalized) {
-            this.storeCache(item.key, normalized, undefined, { area: options && options.area });
-            this.failureBackoff.delete(item.key);
-          } else if (!batchThrew) {
-            this.storeNegativeCache(item.key);
-          } else {
-            this.noteFailure(item.key);
-          }
-          const usedEngine = usedEngineBatch[index];
-          if (normalized && usedEngine && usedEngine !== primaryEngine) {
-            const usedKey = this.buildKey(usedEngine, sourceLanguage, targetLanguage, item.text);
-            this.storeCache(usedKey, normalized, undefined, { area: options && options.area });
-          }
-          if (normalized && typeof options?.onPartial === "function") {
-            options.onPartial({
-              source: item.text,
-              translation: normalized,
-              engine: usedEngine || primaryEngine,
-            });
-          }
-          deferredByKey.get(item.key).resolve(normalized);
-        });
+        waits.push(this.pending.get(id).then(result => publish(i,result)));
       });
-      const concurrency = primaryEngine === "deepl" ? 2 : this.maxConcurrentBatches;
-      await this.runWithConcurrency(tasks, concurrency);
-      this._adaptConcurrency();
-
-      if (waits.length) {
-        await Promise.all(waits);
+      if (fresh.length) {
+        const onResult = (item,value,name) => {
+          if (!valid()) return;
+          if (!["inputPreview","selection"].includes(options.area)) this.storeCache(item.keyFor(name),value,undefined,{area:options.area,sessionOnly:item.values.length>0});
+          this.failureBackoff.delete(item.id);
+          item.deferred.resolve(this.buildResult(value,name,false));
+        };
+        const tasks = this.buildBatches(fresh,this.engines[primary]).map(batch => async () => {
+          if (!valid()) { batch.forEach(item=>item.deferred.resolve(null)); return; }
+          const start = Date.now();
+          try {
+            const out = await this.translateBatchWithFallback(chain,batch,{
+              ...options, targetLanguage:lang, auto, valid, onResult
+            });
+            if (!valid()) return;
+            this._recordBatchDuration(Date.now()-start);
+            const ok = out.values.some(Boolean);
+            this._recordEngineStatus(primary,out.usedEngine,ok,out.threw);
+            this.notifyStatus(ok || !out.threw ? "ok" : "error");
+            batch.forEach((item,index) => {
+              if (out.values[index]) return;
+              if (out.threw || item.values.length) this.noteFailure(item.id);
+              else if (!["inputPreview","selection"].includes(options.area)) this.storeNegativeCache(item.keyFor(primary));
+            });
+          } finally { batch.forEach(item => item.deferred.resolve(null)); }
+        });
+        const busyTimer = setTimeout(() => { if (valid()) this.notifyStatus("busy"); },850);
+        try {
+          await this.runWithConcurrency(tasks,primary === "deepl" ? 2 : this.maxConcurrentBatches);
+          this._adaptConcurrency();
+        } finally {
+          clearTimeout(busyTimer);
+          if (!valid() && gen===this.generation) this.notifyStatus("ok");
+          fresh.forEach(item => item.deferred.resolve(null));
+        }
       }
+      await Promise.all(waits);
       return results;
     }
 

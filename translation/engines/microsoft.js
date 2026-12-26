@@ -40,26 +40,6 @@
     }
   }
 
-  function runtimeMessage(payload) {
-    const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : !!(chrome && chrome.runtime && chrome.runtime.id);
-    if (!alive || !chrome.runtime.sendMessage) {
-      return Promise.reject(new Error("runtime unavailable"));
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage(payload, (response) => {
-          const err = chrome.runtime.lastError;
-          if (err) {
-            reject(new Error(err.message || "runtime message failed"));
-            return;
-          }
-          resolve(response);
-        });
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
 
   function decodeJwtExpiry(token) {
     try {
@@ -84,7 +64,7 @@
   class MicrosoftEngine {
     constructor() {
       this.name = "microsoft";
-      this.maxItemsPerRequest = 20;
+      this.maxItemsPerRequest = 16;
       this.maxCharsPerRequest = 4500;
       this.baseIntervalMs = 120;
       this.minIntervalMs = 120;
@@ -150,13 +130,14 @@
         `&token=${encodeURIComponent(this.bing.token)}&key=${encodeURIComponent(this.bing.key)}`;
 
       const post = async (value, retried) => {
+        if (options.valid?.() === false) throw new Error("Cancelled");
         this.bing.count += 1;
         const tokens = this.bing;
         const url = `${tokens.host}ttranslatev3?isVertical=1&IG=${tokens.ig}&IID=${tokens.iid}.${this.bing.count}`;
         const res = await this.request(url, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: buildBody(value),
+          body: buildBody(value), signal:options.signal,
           credentials: "omit",
         });
         if (res.status === 429 || res.status === 401) {
@@ -192,14 +173,10 @@
         }
         const joined = await post(items.join(SEP), false);
         const parts = typeof joined === "string" ? joined.split(SPLIT_RE) : [];
-        if (parts.length === items.length) {
+        if (parts.length === items.length && parts.every(part => part.trim())) {
           return items.map((input, i) => this.sanitizeOutput(parts[i], input));
         }
-        if (depth >= 4) return items.map(() => null);
-        const mid = Math.ceil(items.length / 2);
-        const left = await translateChunkOfTexts(items.slice(0, mid), depth + 1);
-        const right = await translateChunkOfTexts(items.slice(mid), depth + 1);
-        return left.concat(right);
+        throw Object.assign(new Error("Bing response lost boundaries"), {status:502, reason:"alignment"});
       };
 
       const out = await translateChunkOfTexts(flat, 0);
@@ -215,8 +192,8 @@
       (ROOT.RateGovernor || {}).success?.(this);
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     async fetchEdgeAuthToken() {
@@ -257,38 +234,7 @@
     }
 
     async request(url, init) {
-      const payload = {
-        type: "bte:bgFetch",
-        payload: {
-          url,
-          method: init?.method || "GET",
-          headers: init?.headers || {},
-          body: init?.body,
-          credentials: init?.credentials || "omit",
-        },
-      };
-
-      try {
-        const bgResult = await runtimeMessage(payload);
-        if (!bgResult) {
-          throw new Error("empty background response");
-        }
-        return {
-          ok: !!bgResult.ok,
-          status: Number(bgResult.status || 0),
-          statusText: String(bgResult.statusText || ""),
-          text: String(bgResult.text || ""),
-        };
-      } catch (_error) {
-        const response = await fetch(url, init);
-        const text = await response.text();
-        return {
-          ok: response.ok,
-          status: response.status,
-          statusText: response.statusText,
-          text,
-        };
-      }
+      return ROOT.transport(url,init,3200);
     }
 
     async ensureToken(force) {
@@ -336,11 +282,11 @@
       return `${API_URL}?${query.toString()}`;
     }
 
-    async performTranslateRequest(url, body, headers) {
+    async performTranslateRequest(url, body, headers, signal) {
       const response = await this.request(url, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(body), signal,
       });
       const payload = parseJsonSafe(response.text);
       if (!response.ok) {
@@ -353,7 +299,10 @@
         });
       }
       this.noteSuccess();
-      return Array.isArray(payload) ? payload : [];
+      if (!Array.isArray(payload) || payload.length !== body.length || payload.some(row=>typeof row?.translations?.[0]?.text !== "string")) {
+        throw Object.assign(new Error("Microsoft translation count mismatch"), {status:502});
+      }
+      return payload;
     }
 
     async translateWithAzure(texts, options) {
@@ -371,12 +320,13 @@
         headers["Ocp-Apim-Subscription-Region"] = region;
       }
       const body = texts.map((text) => ({ Text: text }));
-      const payload = await this.performTranslateRequest(url, body, headers);
+      const payload = await this.performTranslateRequest(url, body, headers, options.signal);
       return payload.map((row, index) => this.sanitizeOutput(row?.translations?.[0]?.text, texts[index]));
     }
 
     async translateWithEdgeToken(texts, options) {
       const token = await this.ensureToken();
+      if (options.valid?.() === false) throw new Error("Cancelled");
       const url = this.buildUrl(options?.targetLanguage, options?.sourceLanguage);
       const headers = {
         "Content-Type": "application/json",
@@ -384,15 +334,16 @@
       };
       const body = texts.map((text) => ({ Text: text }));
       try {
-        const payload = await this.performTranslateRequest(url, body, headers);
+        const payload = await this.performTranslateRequest(url, body, headers, options.signal);
         return payload.map((row, index) => this.sanitizeOutput(row?.translations?.[0]?.text, texts[index]));
       } catch (error) {
         if (error?.status === 401 || error?.status === 403) {
           this.authToken = "";
           this.authExpiresAt = 0;
           const renewed = await this.ensureToken(true);
+          if (options.valid?.() === false) throw new Error("Cancelled");
           headers.Authorization = `Bearer ${renewed}`;
-          const retryPayload = await this.performTranslateRequest(url, body, headers);
+          const retryPayload = await this.performTranslateRequest(url, body, headers, options.signal);
           return retryPayload.map((row, index) => this.sanitizeOutput(row?.translations?.[0]?.text, texts[index]));
         }
         throw error;
@@ -426,10 +377,10 @@
       const priority = options?.priority;
       const groups = this.buildGroups(safeTexts);
       if (groups.length <= 1) {
-        return this.schedule(() => this.translateChunk(safeTexts, options), priority);
+        return this.schedule(() => this.translateChunk(safeTexts, options), priority, options?.valid);
       }
       return ROOT.runEngineGroups(groups, (group) =>
-        this.schedule(() => this.translateChunk(group, options), priority)
+        this.schedule(() => this.translateChunk(group, options), priority, options?.valid)
       );
     }
 
@@ -440,17 +391,17 @@
         } catch (_azureError) {
         }
       }
+      // Prefer the structured array response. Avoid a second web login on a network timeout.
       try {
+        const out = await this.translateWithEdgeToken(safeTexts, options);
+        this.lastError = null;
+        return out;
+      } catch (error) {
+        this.lastError = error.status === 429 ? "rate-limited" : "unavailable";
+        if (!error.status || error.status === 429 || options.valid?.() === false) throw error;
         const out = await this.translateWithBingWeb(safeTexts, options);
         this.lastError = null;
         return out;
-      } catch (bingError) {
-        try {
-          return await this.translateWithEdgeToken(safeTexts, options);
-        } catch (edgeError) {
-          this.lastError = "unavailable";
-          throw edgeError?.status ? edgeError : bingError;
-        }
       }
     }
   }

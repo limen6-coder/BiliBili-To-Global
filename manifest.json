@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "BiliBili To English",
-  "version": "2.1.0",
+  "name": "BiliBili To Global · 2.4.4 RC5",
+  "version": "2.4.4",
   "description": "Translate BiliBili content to multiple languages including English, French, Russian and more.",
-  "author": "LazyScar",
+  "author": "limen6-coder (based on LazyScar’s BiliBili To English)",
+  "homepage_url": "https://github.com/limen6-coder/BiliBili-To-Global",
   "permissions": [
     "storage",
     "activeTab",
@@ -47,11 +48,7 @@
     }
   },
   "background": {
-    "service_worker": "background.js",
-    "scripts": [
-      "translation/cacheStore.js",
-      "background.js"
-    ]
+    "service_worker": "background.js"
   },
   "icons": {
     "16": "icon16.png",
@@ -76,6 +73,7 @@
         "languages/pt.js",
         "languages/es.js",
         "languages/languageManager.js",
+        "settings/Regions.js",
         "settings/Settings.js",
         "translation/engines/throttle.js",
         "translation/engines/google.js",
@@ -88,7 +86,10 @@
         "translation/properNouns.js",
         "translation/cacheStore.js",
         "translation/slang.js",
+        "translation/Terms.js",
         "translation/TranslationManager.js",
+        "dom/RegionPolicy.js",
+        "dom/SelectionTranslator.js",
         "dom/DomTranslator.js",
         "captions/CaptionManager.js",
         "main.js"
@@ -110,15 +111,5 @@
       "world": "MAIN"
     }
   ],
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "bilibili-translator@bilibili.com",
-      "strict_min_version": "128.0",
-      "data_collection_permissions": {
-        "required": [
-          "websiteContent"
-        ]
-      }
-    }
-  }
+  "version_name": "2.4.4 RC5"
 }

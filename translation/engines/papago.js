@@ -11,26 +11,6 @@
     }
   }
 
-  function runtimeMessage(payload) {
-    const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : !!(chrome && chrome.runtime && chrome.runtime.id);
-    if (!alive || !chrome.runtime.sendMessage) {
-      return Promise.reject(new Error("runtime unavailable"));
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage(payload, (response) => {
-          const err = chrome.runtime.lastError;
-          if (err) {
-            reject(new Error(err.message || "runtime message failed"));
-            return;
-          }
-          resolve(response);
-        });
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
 
   class PapagoEngine {
     constructor() {
@@ -53,30 +33,12 @@
       (ROOT.RateGovernor || {}).success?.(this);
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     async request(url, init) {
-      const payload = {
-        type: "bte:bgFetch",
-        payload: {
-          url,
-          method: init?.method || "GET",
-          headers: init?.headers || {},
-          body: init?.body,
-          credentials: init?.credentials || "omit",
-        },
-      };
-      try {
-        const bg = await runtimeMessage(payload);
-        if (!bg) throw new Error("empty background response");
-        return { ok: !!bg.ok, status: Number(bg.status || 0), text: String(bg.text || "") };
-      } catch (_error) {
-        const response = await fetch(url, init);
-        const text = await response.text();
-        return { ok: response.ok, status: response.status, text };
-      }
+      return ROOT.transport(url,init,7500);
     }
 
     toPapagoLang(lang) {
@@ -107,10 +69,10 @@
       if (source === target) {
         return new Array(texts.length).fill(null);
       }
-      const ctx = { clientId, clientSecret, source, target };
+      const ctx = {signal:options.signal, clientId, clientSecret, source, target };
       const priority = options?.priority;
       const settled = await Promise.allSettled(
-        texts.map((text) => this.schedule(() => this.translateSingle(String(text), ctx), priority))
+        texts.map((text) => this.schedule(() => this.translateSingle(String(text), ctx), priority, options?.valid))
       );
       return ROOT.fromSettledResults(settled);
     }
@@ -125,7 +87,7 @@
           "X-NCP-APIGW-API-KEY-ID": ctx.clientId,
           "X-NCP-APIGW-API-KEY": ctx.clientSecret,
         },
-        body: body.toString(),
+        body: body.toString(),signal:ctx.signal,
         credentials: "omit",
       });
       const data = parseJsonSafe(res.text);

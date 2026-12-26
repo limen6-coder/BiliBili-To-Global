@@ -1,5 +1,6 @@
 (function () {
-  const ROOT = (window.BTE = window.BTE || {});
+  const host = typeof window === "undefined" ? globalThis : window;
+  const ROOT = (host.BTE = host.BTE || {});
 
   const STORAGE_KEY = "bteSettingsV2";
   const LOCAL_DEEPL_KEY = "bteDeepLApiKey";
@@ -12,7 +13,9 @@
   const LOCAL_PAPAGO_CLIENTID = "btePapagoClientId";
   const LOCAL_PAPAGO_CLIENTSECRET = "btePapagoClientSecret";
   const PERSISTENT_CACHE_KEY = "btePersistentCacheV2";
+  const TERMS_KEY = "bteTermsV1";
   const LOCAL_CREDENTIAL_KEYS = [
+    TERMS_KEY, "btePacks","btePlans","btePlanId",
     LOCAL_DEEPL_KEY,
     LOCAL_MICROSOFT_KEY,
     LOCAL_MICROSOFT_REGION,
@@ -25,6 +28,9 @@
   ];
 
   const DEFAULT_SETTINGS = {
+    regions: null,
+    glossary: {},
+    selectionEnabled: false,
     enabled: true,
     targetLanguage: "en",
     engine: "auto",
@@ -79,9 +85,6 @@
       maxBytes: 4 * 1024 * 1024,
     },
     learn: {
-      blurCaption: false,
-      hoverTranslate: false,
-      fitText: false,
       properNouns: false,
     },
     strictCreatorMode: false,
@@ -98,6 +101,7 @@
     }
     const output = Array.isArray(base) ? base.slice() : { ...base };
     Object.keys(patch).forEach((key) => {
+      if (["__proto__", "prototype", "constructor"].includes(key)) return;
       const incoming = patch[key];
       const current = output[key];
       if (
@@ -144,6 +148,7 @@
   function normalizeSettings(raw) {
     const merged = deepMerge(deepClone(DEFAULT_SETTINGS), raw || {});
     merged.enabled = merged.enabled !== false;
+    merged.selectionEnabled = merged.selectionEnabled === true;
     merged.targetLanguage = normalizeLanguage(merged.targetLanguage);
     merged.engine = normalizeEngine(merged.engine);
     merged.deepl = merged.deepl || {};
@@ -163,6 +168,9 @@
     merged.youdao = merged.youdao || {};
     merged.youdao.appKey = typeof merged.youdao.appKey === "string" ? merged.youdao.appKey.trim() : "";
     merged.youdao.appSecret = typeof merged.youdao.appSecret === "string" ? merged.youdao.appSecret.trim() : "";
+    merged.youdao.batch=merged.youdao.batch===true;
+    merged.youdao.qps=Math.max(1,Math.min(100,Math.floor(Number(merged.youdao.qps)||5)));
+    merged.youdao.concurrency=Math.max(1,Math.min(12,Math.floor(Number(merged.youdao.concurrency)||3)));
     merged.youdao.optimizeUsage = merged.youdao.optimizeUsage === true;
     merged.youdao.fallback = merged.youdao.fallback !== false;
     merged.papago = merged.papago || {};
@@ -183,6 +191,20 @@
     merged.areas.danmaku = !!merged.areas.danmaku;
     merged.areas.captions = merged.areas.captions !== false;
     merged.areas.creatorPages = !!merged.areas.creatorPages;
+    ROOT.Regions.normalize(merged, !!raw?.legacyAreas);
+    delete merged.legacyAreas;
+    for(const p of merged.plans||[]) for(const k of ROOT.Regions.groups.metadata) {
+      if(p.regions && !ROOT.Regions.allowed(k).includes(p.regions[k]))p.regions[k]=p.regions[k]==="hover"?"original":"translated";
+    }
+    if (merged.learn?.hoverTranslate === true) {
+      for (const key of ROOT.Regions.keys) {
+        if (!ROOT.Regions.allowed(key).includes("compare")) continue;
+        for (const scope of [merged.regions,...(merged.plans||[]).map(p=>p.regions)]) {
+          if(scope?.[key]==="translated")scope[key]="compare";
+        }
+      }
+    }
+    for(const old of ["hoverTranslate","blurCaption","fitText"])delete merged.learn?.[old];
     merged.cache = merged.cache || {};
     merged.cache.enabled = merged.cache.enabled !== false;
     merged.cache.ttlMs = Number.isFinite(merged.cache.ttlMs) && merged.cache.ttlMs > 10_000 ? merged.cache.ttlMs : DEFAULT_SETTINGS.cache.ttlMs;
@@ -196,9 +218,6 @@
         : DEFAULT_SETTINGS.cache.maxBytes;
     merged.strictCreatorMode = false;
     merged.learn = merged.learn || {};
-    merged.learn.blurCaption = merged.learn.blurCaption === true;
-    merged.learn.hoverTranslate = merged.learn.hoverTranslate === true;
-    merged.learn.fitText = merged.learn.fitText === true;
     merged.learn.properNouns = merged.learn.properNouns === true;
     merged.darkMode = merged.darkMode !== false;
     return merged;
@@ -214,24 +233,21 @@
   function storageGet(area, keys) {
     const storage = getStorage(area);
     if (!storage) return Promise.resolve({});
-    return new Promise((resolve) => storage.get(keys, resolve));
+    return new Promise((resolve, reject) => storage.get(keys, (data) => {
+      const err = globalThis.chrome.runtime?.lastError;
+      if (err) reject(new Error(err.message));
+      else resolve(data || {});
+    }));
   }
 
   function storageSet(area, payload) {
     const storage = getStorage(area);
     if (!storage) return Promise.resolve();
-    return new Promise((resolve) => {
-      try {
-        storage.set(payload, () => {
-          const err = globalThis.chrome.runtime && globalThis.chrome.runtime.lastError;
-          if (err) console.warn(`BTE settings: storage.${area}.set failed:`, err.message || err);
-          resolve();
-        });
-      } catch (error) {
-        console.warn(`BTE settings: storage.${area}.set failed:`, error);
-        resolve();
-      }
-    });
+    return new Promise((resolve, reject) => storage.set(payload, () => {
+      const err = globalThis.chrome.runtime?.lastError;
+      if (err) reject(new Error(err.message));
+      else resolve();
+    }));
   }
 
   function sameStored(stored, next) {
@@ -258,28 +274,15 @@
     }
 
     async initialize() {
-      if (this.initialized && this.settings) {
-        return this.getSettings();
+      if (this.initialized) return this.getSettings();
+      if (!this.loading) {
+        if (!this.storageListenerAttached && globalThis.chrome?.storage?.onChanged) {
+          globalThis.chrome.storage.onChanged.addListener(this.handleStorageChange);
+          this.storageListenerAttached = true;
+        }
+        this.loading = this.refresh().finally(() => { this.loading = null; });
       }
-      const [syncData, localData] = await Promise.all([
-        storageGet("sync", [STORAGE_KEY, "enabled", "selectedLanguage", "language", "darkMode"]),
-        storageGet("local", LOCAL_CREDENTIAL_KEYS),
-      ]);
-      const migrated = this.migrate(syncData, localData);
-      this.settings = normalizeSettings(migrated);
-      // Only written when something changed: sync storage has an hourly write quota.
-      await this.persist(this.settings, { silent: true, current: { sync: syncData, local: localData } });
-      if (
-        !this.storageListenerAttached &&
-        globalThis.chrome &&
-        globalThis.chrome.storage &&
-        globalThis.chrome.storage.onChanged
-      ) {
-        globalThis.chrome.storage.onChanged.addListener(this.handleStorageChange);
-        this.storageListenerAttached = true;
-      }
-      this.initialized = true;
-      return this.getSettings();
+      return this.loading;
     }
 
     destroy() {
@@ -305,30 +308,42 @@
     }
 
     async refresh() {
+      const serial = this.readSerial = (this.readSerial || 0) + 1;
+      const pending = this.readLatest = this.readStorage(serial);
+      return pending;
+    }
+
+    async readStorage(serial) {
       const [syncData, localData] = await Promise.all([
         storageGet("sync", [STORAGE_KEY, "enabled", "selectedLanguage", "language", "darkMode"]),
         storageGet("local", LOCAL_CREDENTIAL_KEYS),
       ]);
+      if (serial !== this.readSerial) return this.readLatest;
+      this.snapshot = { sync: syncData, local: localData };
       this.settings = normalizeSettings(this.migrate(syncData, localData));
       this.initialized = true;
       return this.getSettings();
     }
 
-    async update(partial) {
-      const current = this.settings || (await this.initialize());
-      const merged = normalizeSettings(deepMerge(current, partial || {}));
+    // Only the background worker calls commit. Readers cannot write a stale full snapshot.
+    async commit(partial) {
+      const current = await this.refresh();
+      const patch = typeof partial === "function" ? partial(current) : partial;
+      const merged = normalizeSettings(deepMerge(current, patch || {}));
+      await this.persist(merged, { silent: true, current: this.snapshot });
       this.settings = merged;
-      await this.persist(merged, { silent: true });
-      this.emit(merged);
       return this.getSettings();
     }
 
-    async setEnabled(enabled) {
-      return this.update({ enabled: !!enabled });
-    }
-
-    async setTargetLanguage(targetLanguage) {
-      return this.update({ targetLanguage });
+    async update(partial) {
+      await new Promise((resolve, reject) => {
+        globalThis.chrome.runtime.sendMessage({ type: "bte:save", patch: partial }, (reply) => {
+          const error = globalThis.chrome.runtime.lastError;
+          if (error || !reply?.ok) reject(new Error(error?.message || reply?.error || "Settings not saved"));
+          else resolve();
+        });
+      });
+      return this.refresh();
     }
 
     async clearPersistentCache() {
@@ -341,7 +356,12 @@
       const legacyEnabled = syncData.enabled !== false;
       const legacyDarkMode = syncData.darkMode !== false;
       const storedV2 = syncData[STORAGE_KEY] || {};
-      const merged = deepMerge(DEFAULT_SETTINGS, storedV2);
+      const merged = deepMerge(deepClone(DEFAULT_SETTINGS), storedV2);
+      merged.legacyAreas = !!storedV2.areas && !storedV2.regions;
+      merged.planId = localData?.btePlanId || "";
+      merged.plans = localData?.btePlans || [];
+      merged.packs = localData?.btePacks || [];
+      merged.glossary = localData?.[TERMS_KEY] || {};
       merged.enabled = typeof storedV2.enabled === "boolean" ? storedV2.enabled : legacyEnabled;
       merged.targetLanguage = storedV2.targetLanguage || legacyLanguage;
       merged.darkMode = typeof storedV2.darkMode === "boolean" ? storedV2.darkMode : legacyDarkMode;
@@ -405,6 +425,7 @@
         delete safe.papago.clientId;
         delete safe.papago.clientSecret;
       }
+      delete safe.glossary;delete safe.plans;delete safe.planId;delete safe.packs;
       const syncPayload = {
         [STORAGE_KEY]: safe,
         enabled: safe.enabled,
@@ -413,6 +434,8 @@
         darkMode: safe.darkMode,
       };
       const localPayload = {
+        btePlanId:settings.planId||"",btePlans:settings.plans||[],btePacks:settings.packs||[],
+        [TERMS_KEY]: settings.glossary || {},
         [LOCAL_DEEPL_KEY]: deeplKey,
         [LOCAL_MICROSOFT_KEY]: microsoftKey,
         [LOCAL_MICROSOFT_REGION]: microsoftRegion,
@@ -446,8 +469,10 @@
         areaName === "local" &&
         LOCAL_CREDENTIAL_KEYS.some((key) => Object.prototype.hasOwnProperty.call(changes, key));
       if (!syncChanged && !localChanged) return;
-      const latest = await this.refresh();
-      this.emit(latest);
+      try {
+        const latest = await this.refresh();
+        this.emit(latest);
+      } catch (error) { console.warn("BTE settings refresh failed", error); }
     }
 
     emit(settings) {

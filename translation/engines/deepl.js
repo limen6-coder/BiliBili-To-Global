@@ -12,51 +12,12 @@
       this.lastError = null;
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     async request(url, init) {
-      const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : true;
-      if (alive && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
-        try {
-          const bg = await new Promise((resolve, reject) => {
-            try {
-              chrome.runtime.sendMessage(
-                {
-                  type: "bte:bgFetch",
-                  payload: {
-                    url,
-                    method: init?.method || "GET",
-                    headers: init?.headers || {},
-                    body: init?.body,
-                    credentials: "omit",
-                  },
-                },
-                (response) => {
-                  const err = chrome.runtime.lastError;
-                  if (err) { reject(new Error(err.message || "runtime error")); return; }
-                  resolve(response);
-                }
-              );
-            } catch (error) {
-              reject(error);
-            }
-          });
-          if (bg) {
-            return {
-              ok: !!bg.ok,
-              status: Number(bg.status || 0),
-              statusText: String(bg.statusText || ""),
-              text: String(bg.text || ""),
-            };
-          }
-        } catch (_error) {
-        }
-      }
-      const response = await fetch(url, init);
-      const text = await response.text();
-      return { ok: response.ok, status: response.status, statusText: response.statusText, text };
+      return ROOT.transport(url,init,7500);
     }
 
     resolveEndpoint(mode, key) {
@@ -137,12 +98,13 @@
         this.schedule(
           () =>
             this.translateGroup(group, {
+              signal:options.signal,
               endpoint,
               key,
               targetLang,
               sourceLang,
             }),
-          priority
+          priority, options?.valid
         )
       );
     }
@@ -161,7 +123,7 @@
             Authorization: `DeepL-Auth-Key ${context.key}`,
             "Content-Type": "application/x-www-form-urlencoded",
           },
-          body: body.toString(),
+          body: body.toString(),signal:context.signal,
         });
         let data = {};
         try {

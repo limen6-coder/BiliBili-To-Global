@@ -11,26 +11,6 @@
     }
   }
 
-  function runtimeMessage(payload) {
-    const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : !!(chrome && chrome.runtime && chrome.runtime.id);
-    if (!alive || !chrome.runtime.sendMessage) {
-      return Promise.reject(new Error("runtime unavailable"));
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage(payload, (response) => {
-          const err = chrome.runtime.lastError;
-          if (err) {
-            reject(new Error(err.message || "runtime message failed"));
-            return;
-          }
-          resolve(response);
-        });
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
 
   async function sha256Hex(str) {
     if (!globalThis.crypto || !globalThis.crypto.subtle) {
@@ -64,37 +44,21 @@
     }
 
     noteRateLimited() {
+      this.maxConcurrent=1;
       (ROOT.RateGovernor || {}).rateLimited?.(this);
     }
 
     noteSuccess() {
+      this.maxConcurrent=Math.min(this.limit,this.maxConcurrent+1);
       (ROOT.RateGovernor || {}).success?.(this);
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     async request(url, init) {
-      const payload = {
-        type: "bte:bgFetch",
-        payload: {
-          url,
-          method: init?.method || "GET",
-          headers: init?.headers || {},
-          body: init?.body,
-          credentials: init?.credentials || "omit",
-        },
-      };
-      try {
-        const bg = await runtimeMessage(payload);
-        if (!bg) throw new Error("empty background response");
-        return { ok: !!bg.ok, status: Number(bg.status || 0), text: String(bg.text || "") };
-      } catch (_error) {
-        const response = await fetch(url, init);
-        const text = await response.text();
-        return { ok: response.ok, status: response.status, text };
-      }
+      return ROOT.transport(url,{...init,quota:{gap:this.minIntervalMs,limit:this.maxConcurrent}},7500);
     }
 
     toYoudaoLang(lang) {
@@ -108,6 +72,17 @@
       return map[lower] || lower.split("-")[0];
     }
 
+    configure(cfg={}) {
+      const gap=Math.ceil(1000/Math.min(100,Math.max(1,Number(cfg.qps)||5)));
+      if(this.baseIntervalMs!==gap){
+        this.baseIntervalMs=gap;
+        this.minIntervalMs=this.consecutiveFailures?Math.max(gap,this.minIntervalMs):gap;
+      }
+      this.limit=Math.min(12,Math.max(1,Math.floor(Number(cfg.concurrency)||3)));
+      this.maxConcurrent=this.consecutiveFailures?1:this.limit;
+      this.reserveSlots=0;
+    }
+
     async translate(texts, options) {
       if (!Array.isArray(texts) || texts.length === 0) return [];
       const appKey = String(options?.youdaoAppKey || "").trim();
@@ -119,12 +94,48 @@
       this.lastError = null;
       const from = this.toYoudaoLang(options?.sourceLanguage);
       const to = this.toYoudaoLang(options?.targetLanguage) || "en";
-      const ctx = { appKey, appSecret, from, to };
+      this.configure(options.youdao);
+      const ctx = {signal:options.signal, appKey, appSecret, from, to };
+      if(options.youdao?.batch) {
+        return this.schedule(()=>this.translateBatch(texts,ctx),options.priority,options.valid);
+      }
       const priority = options?.priority;
       const settled = await Promise.allSettled(
-        texts.map((text) => this.schedule(() => this.translateSingle(String(text), ctx), priority))
+        texts.map((text,i) => this.schedule(async()=>{
+          const value=await this.translateSingle(String(text),ctx);
+          if(value && options.valid?.()!==false)options.onItem?.(i,value);
+          return value;
+        },priority,options.valid))
       );
       return ROOT.fromSettledResults(settled);
+    }
+
+    async translateBatch(texts,ctx){
+      const salt=globalThis.crypto.randomUUID(),curtime=String(Math.floor(Date.now()/1000));
+      const sign=await sha256Hex(ctx.appKey+truncateInput(texts.join(""))+salt+curtime+ctx.appSecret);
+      const body=new URLSearchParams({from:ctx.from,to:ctx.to,appKey:ctx.appKey,salt,curtime,sign,signType:"v3",detectLevel:"1"});
+      texts.forEach(t=>body.append("q",t));
+      const res=await this.request("https://openapi.youdao.com/v2/api",{
+        method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:body.toString(),credentials:"omit",signal:ctx.signal});
+      const data=parseJsonSafe(res.text);
+      const code=String(data?.errorCode??res.status);
+      if(!res.ok || code!=="0" || !Array.isArray(data.translateResults)){
+        this.lastError=code;
+        if(res.status===429 || ["411","412","304"].includes(code))this.noteRateLimited();
+        throw Error("Youdao batch "+code);
+      }
+      const byQuery=new Map();
+      for(const result of data.translateResults){
+        if(typeof result?.translation==="string" && result.translation.trim())
+          byQuery.set(result.query,result.translation.trim());
+      }
+      const errors=new Set(data.errorIndex||[]);
+      const out=texts.map((q,i)=>errors.has(i)?null:byQuery.get(q)||null);
+      if(out.includes(null))out.partialFailure=true;
+      if(!out.some(Boolean))throw Error("No matching Youdao results");
+      this.noteSuccess();
+      return out;
     }
 
     async translateSingle(text, ctx) {
@@ -146,14 +157,14 @@
       const res = await this.request(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
+        body: body.toString(),signal:ctx.signal,
         credentials: "omit",
       });
       const data = parseJsonSafe(res.text);
       const code = data ? String(data.errorCode) : "";
       if (!data || code !== "0") {
         this.lastError = code || `http-${res.status}`;
-        if (code === "411" || code === "412" || code === "304") {
+        if (res.status===429 || code === "411" || code === "412" || code === "304") {
           this.noteRateLimited();
         }
         throw new Error(`Youdao error ${code || res.status}`);

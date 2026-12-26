@@ -13,26 +13,6 @@
     }
   }
 
-  function runtimeMessage(payload) {
-    const alive = ROOT.isExtensionAlive ? ROOT.isExtensionAlive() : !!(chrome && chrome.runtime && chrome.runtime.id);
-    if (!alive || !chrome.runtime.sendMessage) {
-      return Promise.reject(new Error("runtime unavailable"));
-    }
-    return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage(payload, (response) => {
-          const err = chrome.runtime.lastError;
-          if (err) {
-            reject(new Error(err.message || "runtime message failed"));
-            return;
-          }
-          resolve(response);
-        });
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
 
   class YandexEngine {
     constructor() {
@@ -73,40 +53,12 @@
       (ROOT.RateGovernor || {}).success?.(this);
     }
 
-    schedule(task, priority) {
-      return ROOT.RateGovernor.schedule(this, task, priority);
+    schedule(task, priority, valid) {
+      return ROOT.RateGovernor.schedule(this, task, priority, valid);
     }
 
     async request(url, init) {
-      const payload = {
-        type: "bte:bgFetch",
-        payload: {
-          url,
-          method: init?.method || "GET",
-          headers: init?.headers || {},
-          body: init?.body,
-          credentials: init?.credentials || "omit",
-        },
-      };
-      try {
-        const bg = await runtimeMessage(payload);
-        if (!bg) throw new Error("empty background response");
-        return {
-          ok: !!bg.ok,
-          status: Number(bg.status || 0),
-          statusText: String(bg.statusText || ""),
-          text: String(bg.text || ""),
-        };
-      } catch (_error) {
-        const response = await fetch(url, init);
-        const text = await response.text();
-        return {
-          ok: response.ok,
-          status: response.status,
-          statusText: response.statusText,
-          text,
-        };
-      }
+      return ROOT.transport(url,init,3200);
     }
 
     toYandexLang(lang) {
@@ -162,11 +114,11 @@
         if (Date.now() < this.cooldownUntil) {
           throw Object.assign(new Error("Yandex unavailable (cooldown)"), { reason: this.lastError || "cooldown" });
         }
-        return this.schedule(() => this.translateGroup(group, lang, false), priority);
+        return this.schedule(() => this.translateGroup(group, lang, false,options.signal), priority, options?.valid);
       });
     }
 
-    async translateGroup(texts, lang, retriedUcid) {
+    async translateGroup(texts, lang, retriedUcid,signal) {
       this.reqCounter += 1;
       const query = new URLSearchParams();
       query.set("ucid", this.getUcid());
@@ -181,7 +133,7 @@
       const res = await this.request(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
+        body: body.toString(),signal,
         credentials: "omit",
       });
 
@@ -192,7 +144,7 @@
       if (ucidRejected && !retriedUcid) {
         this.ucid = "";
         this.ucidCreatedAt = 0;
-        return this.translateGroup(texts, lang, true);
+        return this.translateGroup(texts, lang, true,signal);
       }
 
       if (res.status === 429 || res.status >= 500) {
@@ -209,6 +161,7 @@
       }
 
       const arr = Array.isArray(data?.text) ? data.text : [];
+      if (arr.length !== texts.length) throw new Error("Yandex translation count mismatch");
       this.lastError = null;
       this.cooldownUntil = 0;
       this.noteSuccess();

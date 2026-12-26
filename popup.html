@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BiliBili To English</title>
+  <title>BiliBili To Global</title>
   <style>
     :root {
       --bg: #161719;
@@ -322,6 +322,33 @@
     .ver { font-size: 11px; color: var(--text-dim); font-family: Consolas, monospace; margin-left: auto; }
     .footer-note { font-size: 10px; min-height: 11px; color: var(--text-soft); text-align: center; }
     .footer-note.upd { color: var(--accent); font-weight: 700; }
+    #panelExclude .panel-body { padding-top:0; }
+    #panelExclude .panel-title { flex:1; overflow-wrap:anywhere; }
+    #panelExclude .scope-head { position:sticky; top:0; z-index:1; display:flex; gap:8px; padding:12px 0; background:var(--bg); }
+    #regionPreset { max-width:none; min-width:0; flex:1; color:var(--text); font-weight:600; }
+    #regionLanguage { width:54px; font-size:12px; }
+    #regionOff { color:var(--accent); }
+    #panelExclude summary { padding:13px; cursor:pointer; font-size:13px; font-weight:600; }
+    #panelExclude summary:hover { background:var(--card-hover); }
+    #panelExclude summary span { float:right; color:var(--text-soft); font:12px system-ui; }
+    #regionList .row { padding:6px 12px; border-top:1px solid var(--border); }
+    #regionList .row-label { overflow-wrap:anywhere; }
+    #regionList select { width:166px; flex:0 0 166px; color:var(--text-soft); }
+    #regionList select.active { color:var(--accent); background-color:var(--accent-soft); }
+    #panelExclude select option { color:var(--text); background:var(--card); }
+    .scope-words { padding:0 12px 12px; }
+    #regionTerms { width:100%; resize:vertical; padding:9px; background:var(--bg-2); color:var(--text);
+      font:13px/1.6 system-ui; border:1px solid var(--border-strong); border-radius:8px; }
+    .icon-dd-list {left:auto;right:0;width:238px;max-width:316px;max-height:292px}
+    .icon-dd-item {line-height:16px;padding-block:7px}
+    .icon-dd-item span {white-space:normal;overflow-wrap:anywhere}
+    .info .tip {display:none!important}
+    .help-float {position:fixed;z-index:999;background:var(--card);color:var(--text);font:13px/1.5 system-ui;width:288px;padding:12px;border-radius:10px;box-shadow:var(--shadow);pointer-events:none}
+    .scope-actions {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+    .scope-actions button, #packs button {font:12px system-ui;padding:6px 9px;background:var(--card);border:1px solid var(--border-strong);color:var(--text);border-radius:7px;cursor:pointer}
+    #panelAuto #compare {display:block;margin:12px 0;padding:8px 12px;border:1px solid var(--border-strong);background:var(--card);color:var(--text);border-radius:8px;cursor:pointer}
+    #packs {padding:10px;overflow-wrap:anywhere;font-size:12px}
+    .enable-row {grid-template-columns:1fr}
   </style>
 </head>
 <body>
@@ -336,7 +363,7 @@
             <circle cx="9" cy="12.5" r="1.4" fill="currentColor"/><circle cx="15" cy="12.5" r="1.4" fill="currentColor"/>
           </svg>
         </span>
-        <span class="name">BiliBili To English</span>
+        <span class="name">BiliBili To Global</span>
         <span class="top-right">
           <span class="save-hint" id="saveHint"></span>
         </span>
@@ -403,10 +430,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3v9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 6.5a7 7 0 1 0 9 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span id="enableLabel" data-i18n="enable">Enable translation</span>
         </button>
-        <button id="bilingualBtn" class="toggle-btn" data-i18n-title="bilingualTitle" title="Show original text together with the translation" aria-label="Show bilingual" data-i18n-aria="ariaShowBilingual">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h11M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span data-i18n="bilingual">Bilingual</span>
-        </button>
       </div>
 
       <section class="card">
@@ -445,23 +468,40 @@
           </span>
           <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="menu-row" data-open="panelBilingual">
+        <button class="menu-row" data-open="panelSelection">
           <span class="menu-left">
-            <svg class="mi" width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 5h7v7M5 12h7M19 19h-7v-7M19 12h-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span data-i18n="bilingualTitle2">Bilingual</span>
+            <svg class="mi" width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 5h14M12 5v14M9 19h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span id="selectionMenu">Translate selected text</span>
           </span>
           <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="menu-row" data-open="panelExtras">
+        <button class="menu-row" data-open="panelAuto">
           <span class="menu-left">
             <svg class="mi" width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/></svg>
-            <span data-i18n="extrasTitle">Extras</span>
+            <span data-i18n="ariaService">Translation service</span>
           </span>
           <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </section>
     </div>
 
+    <div class="view-panel" id="panelSelection">
+      <div class="panel-head">
+        <button class="iconbtn" data-close aria-label="Back" data-i18n-aria="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="panel-title" id="selectionHeading">Translate selected text</span>
+        <span class="save-hint" data-panel-hint></span>
+      </div>
+      <div class="panel-body">
+        <label class="row card" style="cursor:pointer">
+          <span class="row-label" style="flex-wrap:wrap">
+            <span id="selectionLabel">Translate selected text</span>
+            <small style="color:var(--text-soft)">Alt + Shift + T</small>
+          </span>
+          <input id="selectionToggle" type="checkbox" style="width:17px;height:17px;accent-color:var(--accent)">
+        </label>
+        <p class="hint" id="selectionHelp"></p>
+      </div>
+    </div>
     <div class="view-panel" id="panelExclude">
       <div class="panel-head">
         <button class="iconbtn" data-close aria-label="Back" data-i18n-aria="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -469,62 +509,49 @@
         <span class="save-hint" data-panel-hint></span>
       </div>
       <div class="panel-body">
-        <div class="hint" data-i18n="translateAreasIntro">Turn a section off to leave it in the original Chinese.</div>
-        <section class="card">
-          <div class="row"><span class="row-label" data-i18n="pageUI">Page UI</span><label class="switch" aria-label="Page UI" data-i18n-aria="pageUI"><input type="checkbox" id="areaPage" /><span class="slider"></span></label></div>
-          <div class="row"><span class="row-label" data-i18n="comments">Comments</span><label class="switch" aria-label="Comments" data-i18n-aria="comments"><input type="checkbox" id="areaComments" /><span class="slider"></span></label></div>
-          <div class="row"><span class="row-label" data-i18n="dynamicFeed">Dynamic feed</span><label class="switch" aria-label="Dynamic feed" data-i18n-aria="dynamicFeed"><input type="checkbox" id="areaDynamic" /><span class="slider"></span></label></div>
-          <div class="row"><span class="row-label" data-i18n="danmaku">Danmaku</span><label class="switch" aria-label="Danmaku" data-i18n-aria="danmaku"><input type="checkbox" id="areaDanmaku" /><span class="slider"></span></label></div>
-          <div class="row"><span class="row-label" data-i18n="captions">Captions</span><label class="switch" aria-label="Captions" data-i18n-aria="captions"><input type="checkbox" id="areaCaptions" /><span class="slider"></span></label></div>
-          <div class="row"><span class="row-label" data-i18n="creatorArea">Member / Creator area</span><label class="switch" aria-label="Member / Creator area" data-i18n-aria="creatorArea"><input type="checkbox" id="areaCreatorPages" /><span class="slider"></span></label></div>
-        </section>
-      </div>
-    </div>
-
-    <div class="view-panel" id="panelBilingual">
-      <div class="panel-head">
-        <button class="iconbtn" data-close aria-label="Back" data-i18n-aria="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <span class="panel-title" data-i18n="bilingualTitle2">Bilingual</span>
-        <span class="save-hint" data-panel-hint></span>
-      </div>
-      <div class="panel-body">
-        <div class="hint" data-i18n="bilingualIntro">Choose what each area shows: the translation only, or the Chinese together with it.</div>
-        <section class="card dd-host">
-          <div class="row"><span class="row-label" data-i18n="pageUI">Page UI</span><span class="srv"><div class="icon-dd" id="bilingualPageDd"><button type="button" class="icon-dd-btn" id="bilingualPageDdBtn" aria-haspopup="listbox" aria-expanded="false"><span class="icon-dd-ic" id="bilingualPageDdIcon"></span><span class="icon-dd-name" id="bilingualPageDdName"></span><svg class="icon-dd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class="icon-dd-list" id="bilingualPageDdList" role="listbox"></ul></div><select id="bilingualPage" class="bte-hidden-select" tabindex="-1" aria-hidden="true"></select></span></div>
-          <div class="row"><span class="row-label" data-i18n="comments">Comments</span><span class="srv"><div class="icon-dd" id="bilingualCommentsDd"><button type="button" class="icon-dd-btn" id="bilingualCommentsDdBtn" aria-haspopup="listbox" aria-expanded="false"><span class="icon-dd-ic" id="bilingualCommentsDdIcon"></span><span class="icon-dd-name" id="bilingualCommentsDdName"></span><svg class="icon-dd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class="icon-dd-list" id="bilingualCommentsDdList" role="listbox"></ul></div><select id="bilingualComments" class="bte-hidden-select" tabindex="-1" aria-hidden="true"></select></span></div>
-          <div class="row"><span class="row-label" data-i18n="dynamicFeed">Dynamic feed</span><span class="srv"><div class="icon-dd" id="bilingualDynamicDd"><button type="button" class="icon-dd-btn" id="bilingualDynamicDdBtn" aria-haspopup="listbox" aria-expanded="false"><span class="icon-dd-ic" id="bilingualDynamicDdIcon"></span><span class="icon-dd-name" id="bilingualDynamicDdName"></span><svg class="icon-dd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class="icon-dd-list" id="bilingualDynamicDdList" role="listbox"></ul></div><select id="bilingualDynamic" class="bte-hidden-select" tabindex="-1" aria-hidden="true"></select></span></div>
-          <div class="row"><span class="row-label" data-i18n="danmaku">Danmaku</span><span class="srv"><div class="icon-dd" id="bilingualDanmakuDd"><button type="button" class="icon-dd-btn" id="bilingualDanmakuDdBtn" aria-haspopup="listbox" aria-expanded="false"><span class="icon-dd-ic" id="bilingualDanmakuDdIcon"></span><span class="icon-dd-name" id="bilingualDanmakuDdName"></span><svg class="icon-dd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class="icon-dd-list" id="bilingualDanmakuDdList" role="listbox"></ul></div><select id="bilingualDanmaku" class="bte-hidden-select" tabindex="-1" aria-hidden="true"></select></span></div>
-          <div class="row"><span class="row-label" data-i18n="captions">Captions</span><span class="srv"><div class="icon-dd" id="bilingualCaptionsDd"><button type="button" class="icon-dd-btn" id="bilingualCaptionsDdBtn" aria-haspopup="listbox" aria-expanded="false"><span class="icon-dd-ic" id="bilingualCaptionsDdIcon"></span><span class="icon-dd-name" id="bilingualCaptionsDdName"></span><svg class="icon-dd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class="icon-dd-list" id="bilingualCaptionsDdList" role="listbox"></ul></div><select id="bilingualCaptions" class="bte-hidden-select" tabindex="-1" aria-hidden="true"></select></span></div>
-        </section>
-
-      </div>
-    </div>
-
-    <div class="view-panel" id="panelExtras">
-      <div class="panel-head">
-        <button class="iconbtn" data-close aria-label="Back" data-i18n-aria="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <span class="panel-title" data-i18n="extrasTitle">Extras</span>
-        <span class="save-hint" data-panel-hint></span>
-      </div>
-      <div class="panel-body">
-        <section class="card tip-host">
-<div class="row">
-            <span class="row-label" data-i18n="blurCaption">Blur caption until hover<span class="info"><span class="q">?</span><span class="tip" data-i18n="blurCaptionHint">Read the Chinese first, then hover the subtitle to reveal the translation.</span></span></span>
-            <label class="switch" aria-label="Blur caption translation until hover" data-i18n-aria="blurCaption"><input type="checkbox" id="blurCaptionToggle" /><span class="slider"></span></label>
-          </div>
-          <div class="row">
-            <span class="row-label" data-i18n="hoverTranslate">Hover to compare<span class="info"><span class="q">?</span><span class="tip" data-i18n="hoverTranslateHint">Point at translated text to see the Chinese original, or at Chinese text to translate it.</span></span></span>
-            <label class="switch" aria-label="Hover to compare" data-i18n-aria="hoverTranslate"><input type="checkbox" id="hoverTranslateToggle" /><span class="slider"></span></label>
-          </div>
-          <div class="row">
-            <span class="row-label" data-i18n="fitText">Let clipped text wrap<span class="info"><span class="q">?</span><span class="tip" data-i18n="fitTextHint">Only affects text the site cuts off. Off by default because changing the page layout can look worse.</span></span></span>
-            <label class="switch" aria-label="Let clipped text wrap" data-i18n-aria="fitText"><input type="checkbox" id="fitTextToggle" /><span class="slider"></span></label>
-          </div>
-          <div class="row">
+        <div class="scope-head">
+          <select id="regionPreset"></select>
+          <button id="regionLanguage" type="button" class="iconbtn">简中</button>
+        </div>
+        <div class="scope-actions" id="plans"></div>
+        <div id="regionOff" class="hint" role="status" hidden></div>
+        <div id="regionList"></div>
+        <details class="card">
+          <summary id="regionTermsLabel"></summary>
+          <div class="hint" id="regionHelp"></div>
+                    <div class="row">
             <span class="row-label" data-i18n="properNouns">Use official names<span class="info"><span class="q">?</span><span class="tip" data-i18n="properNounsHint">Looks up series, games and people on Wikidata so they show their real name instead of a literal translation. Only for names it is sure about.</span></span></span>
             <label class="switch" aria-label="Use official names" data-i18n-aria="properNouns"><input type="checkbox" id="properNounsToggle" /><span class="slider"></span></label>
           </div>
-        </section>
+          <div id="packs"></div><div class="scope-words">
+            <textarea id="regionTerms" aria-labelledby="regionTermsLabel" aria-describedby="regionHelp" maxlength="20000" spellcheck="false" rows="6" placeholder="一键三连 Like, coin and save&#10;哔哩哔哩"></textarea>
+            <button class="text-btn update" type="button" id="regionSave"></button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="view-panel" id="panelAuto">
+      <div class="panel-head">
+        <button class="iconbtn" data-close aria-label="Back" data-i18n-aria="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="panel-title" data-i18n="ariaService">Translation service</span>
+        <span class="save-hint" data-panel-hint></span>
+      </div>
+      <div class="panel-body">
+        <div style="padding:10px;line-height:1.6">
+          <strong id="pair"></strong>
+          <p class="hint">Choose which service Auto tries first for this language. Adaptive uses availability and speed. Manual service choices override this setting.</p>
+          <label>Auto preference
+            <select id="preference"><option value="">Adaptive</option><option value="microsoft">Microsoft</option><option value="google">Google</option><option value="yandex">Yandex</option></select>
+          </label>
+          <p class="hint">Compare the same three sentences. Results do not change your settings.</p>
+          <label><input type="checkbox" id="testYoudao"> Include Youdao (key required, may incur charges)</label>
+          <button type="button" id="compare">Test speed &amp; quality</button>
+          <div id="samples" style="white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></div>
+          <details><summary>Page statistics</summary>
+          <p class="hint">Reporting frame since load. First result and elapsed time through the last response, including idle time. Requests include retries. Failure rate counts transport, HTTP and Youdao API errors.</p>
+          <div id="pageStats" style="white-space:pre-wrap"></div></details>
+        </div>
       </div>
     </div>
 
@@ -591,6 +618,10 @@
         <section class="card tip-host">
           <div class="row"><span class="row-label" data-i18n="appKey">App key</span><input type="text" id="youdaoAppKey" data-i18n-ph="appKey" placeholder="App key" data-i18n-ph="appKey" autocomplete="off" spellcheck="false" /></div>
           <div class="row"><span class="row-label" data-i18n="appSecret">App secret</span><input type="password" id="youdaoAppSecret" data-i18n-ph="appSecret" placeholder="App secret" data-i18n-ph="appSecret" autocomplete="off" /></div>
+          <label class="row">Use batch API (v2)<input type="checkbox" id="youdaoBatch"></label>
+          <div class="hint">Enable only if your app has batch translation access. Charges may apply. Enter your account limits below. BTE slows down when rate-limited.</div>
+          <label class="row">Requests per second<input id="youdaoQps" type="number" min="1" max="100" style="width:68px"></label>
+          <label class="row">Concurrent requests<input id="youdaoConcurrency" type="number" min="1" max="12" style="width:68px"></label>
           <div class="row">
             <span class="row-label" data-i18n="optimizeUsage">Optimize usage
               <span class="info"><span class="q">?</span><span class="tip" data-i18n="optimizeTip">Translate subtitles only as you watch them, not the whole video ahead of time. Saves API quota. Repeated and cached lines are never sent again.</span></span>
@@ -642,6 +673,8 @@
         <span class="save-hint" data-panel-hint></span>
       </div>
       <div class="panel-body">
+        <button type="button" class="menu-row" id="editShortcut"><span>Toggle translation · Edit shortcut</span><kbd id="currentShortcut">—</kbd></button>
+        <div class="hint" id="shortcutHelp" hidden></div>
         <section class="card">
           <div class="row"><span class="row-label" data-i18n="enableCache">Enable cache</span><label class="switch" aria-label="Enable cache" data-i18n-aria="enableCache"><input type="checkbox" id="cacheEnabled" /><span class="slider"></span></label></div>
           <div class="row"><span class="row-label" data-i18n="savedTranslations">Saved translations</span><span class="row-value" id="cacheCount">0</span></div>
@@ -655,7 +688,7 @@
 
         <div class="card-title" data-i18n="aboutTitle">About</div>
         <section class="card">
-          <div class="row"><span class="row-label" data-i18n="versionLabel">Version</span><span class="row-value" id="aboutVersion">2.1.0</span></div>
+          <div class="row"><span class="row-label" data-i18n="versionLabel">Version</span><span class="row-value" id="aboutVersion">2.4.4 RC5</span></div>
           <div class="row"><span class="row-label" data-i18n="installedFrom">Installed from</span><span class="row-value" id="installSource">-</span></div>
         </section>
         <button class="text-btn" id="checkUpdatesBtn" data-i18n="checkUpdates">Check for updates</button>
@@ -689,10 +722,10 @@
       Settings
     </button>
     <button class="foot-btn" id="githubBtn">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.2 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
       GitHub
     </button>
-    <span class="ver-wrap" id="verWrap"><span class="ver" id="appVersion">v2.1.0</span><span class="ver-arrow" id="verArrow"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ver-new" id="verNew"></span></span>
+    <span class="ver-wrap" id="verWrap"><span class="ver" id="appVersion">v2.4.4 RC5</span><span class="ver-arrow" id="verArrow"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ver-new" id="verNew"></span></span>
   </footer>
 
   <script src="languages/en.js"></script>
@@ -706,9 +739,18 @@
   <script src="languages/pt.js"></script>
   <script src="languages/es.js"></script>
   <script src="languages/languageManager.js"></script>
+  <script src="settings/Regions.js"></script>
+  <script src="languages/regionLabels.js"></script>
+  <script src="dom/SelectionTranslator.js"></script>
+  <script src="settings/RegionPanel.js"></script>
   <script src="settings/Settings.js"></script>
   <script src="translation/cacheStore.js"></script>
   <script src="languages/popupI18n.js"></script>
+  <script src="translation/engines/throttle.js"></script>
+  <script src="translation/engines/google.js"></script>
+  <script src="translation/engines/microsoft.js"></script>
+  <script src="translation/engines/yandex.js"></script>
+  <script src="translation/engines/youdao.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
