@@ -91,8 +91,32 @@
     if (location.hostname === "message.bilibili.com") return "notifications";
     return "other";
   }
+  // Restrict generic card classes to catalog routes. Player pages share some names.
+  function catalogRegion(el) {
+    if (typeof location === "undefined" || !el?.matches) return;
+    if (location.hostname === "love.bilibili.com") {
+      if (el.matches(".title")) return el.closest(".card-c") ? "home" : "categories";
+      if (el.matches(".sub-title") && el.closest(".card-c")) return "uploader";
+      if (el.matches(".gather-card-title,.view-more-btn,.charity-button,.count-ren") ||
+          el.closest(".number-show")) return "categories";
+      if (el.closest(".carousel-item,.bulletin-board a")) return "article";
+      return;
+    }
+    if (!/^\/(movie|tv|documentary|variety|guochuang|anime|cinema)(?:\/index)?\/?$/.test(location.pathname)) return;
+    if (el.matches(".sub-m,.filter-item,.filter-name,.filter-title") ||
+        el.closest(".header-c,.sort-item,.pagelistbox,.bangumi-index-crumb,[class*='_index-v4-pill_'],[class*='_section-heading_']")) return "categories";
+    if (el.matches(".shadow") && el.closest(".bangumi-item")) return "views";
+    if (el.matches(".pub-info")) return "episodes";
+    if (el.matches(".desc,[class*='_card-subtitle_']")) return "description";
+    if (el.matches(".bangumi-title,[class*='_card-title_']") ||
+        (el.matches(".title") && el.closest("a,.side-item,.promotion-c,.hover-c"))) return "home";
+  }
   function refine(key, text, attr, el) {
     const s = String(text || "").trim();
+    if (["other","home","navigation","sidebar","categories","related","description","video","tags","tips","article"].includes(key)) {
+      const catalog = catalogRegion(el);
+      if (catalog) return catalog;
+    }
     if(key==="uploader" && /^(全部|全部动态|最近更新|正在直播)$/.test(s) && el?.closest(".bili-dyn-up-list,.bili-dyn-up-list__item"))return "navigation";
     if(/^(?:弹幕列表|彈幕列表)(?:\s*[（(]\d+[)）])?$/.test(s) &&
       !["comments","replies","danmaku","video","home","related","description","article"].includes(key))return "danmakuHeader";

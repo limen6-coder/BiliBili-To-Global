@@ -132,6 +132,8 @@
   function englishPlayerLabel(source){
     const text=source.replace(/\s+/g,"").replace(/\(/g,"（").replace(/\)/g,"）");
     if(playerWords.has(text))return playerWords.get(text);
+    const auto=text.match(/^自动（([0-9]+P)(?:流畅|标清|高清|超清)?）$/i);
+    if(auto)return "Auto ("+auto[1]+")";
     const quality=text.match(/^(8K|4K|2160P|1440P|1080P|720P|480P|360P|240P|HDR(?:10)?\+?)(\+|60帧|120帧|60FPS|120FPS)?(.*)$/i);
     if(quality){
       const [,res,extra="",desc]=quality;
@@ -221,6 +223,7 @@
       this.lastHealthState={};
       this.healthSaved = {};
       this.termCache = new Map();
+      this.fallbackSources = new Map();
       // Failed text waits before it is retried; several callers poll.
       this.failureBackoff = new Map();
       this.FAILURE_BACKOFF_MIN_MS = 1800;
@@ -402,6 +405,7 @@
           this.cancelRequests();
           this.failureBackoff.clear();
           this.termCache.clear();
+          this.fallbackSources.clear();
           for (const deferred of this.pendingDeferreds) deferred.resolve(null);
           this.pending.clear();
           this.properNouns?.queue?.splice(0);
@@ -721,6 +725,9 @@
         if (!name) return;
         if (chain.includes(name)) return;
         if (!this.engines[name]) return;
+        // Credentials authorize the selected provider only, never an implicit paid retry.
+        if (name !== selected && (!["google","microsoft","yandex"].includes(name) ||
+            (name === "microsoft" && settings.microsoft?.useAzure !== false && settings.microsoft?.apiKey?.trim()))) return;
         if (!isConfigured(name)) return;
         chain.push(name);
       };
@@ -738,10 +745,6 @@
         const preferred=settings.preferredEngines?.[options?.targetLanguage || settings.targetLanguage];
         if(keyless.includes(preferred) && this._health(preferred).cooldownUntil<=Date.now()) add(preferred);
         keyless.forEach(add);
-        ["deepl", "baidu", "youdao", "papago"]
-          .filter((name) => this.engines[name] && isConfigured(name))
-          .sort((a, b) => this._engineScore(a) - this._engineScore(b))
-          .forEach(add);
         return chain;
       }
 
@@ -754,10 +757,8 @@
       } else if (selected === "yandex") {
         add("microsoft");
         add("google");
-        add("deepl");
       } else if (selected === "baidu" || selected === "youdao") {
         if (settings[selected] && settings[selected].fallback !== false) {
-          add(selected === "baidu" ? "youdao" : "baidu");
           add("microsoft");
           add("google");
         }
@@ -765,12 +766,10 @@
         if (settings.papago && settings.papago.fallback !== false) {
           add("microsoft");
           add("google");
-          add("deepl");
         }
       } else {
         add(selected === "google" ? "microsoft" : "google");
         add("microsoft");
-        add("deepl");
       }
       return chain;
     }
@@ -784,12 +783,6 @@
     resolveEngine(settings, options) {
       const chain = this.resolveEngineChain(settings, options);
       if (chain.length) return chain[0];
-      const deeplKey = settings.deepl && settings.deepl.apiKey ? settings.deepl.apiKey.trim() : "";
-      if (deeplKey) return "deepl";
-      if (settings.deepl && settings.deepl.fallbackToGoogle !== false) {
-        if (this.engines.microsoft) return "microsoft";
-        if (this.engines.google) return "google";
-      }
       return null;
     }
 
@@ -1030,6 +1023,7 @@
       this.cancelRequests();
       this.settlePendingWork();
       this.sessionCache.clear();
+      this.fallbackSources.clear();
       this.sessionBytes = 0;
       this.memoryCache.clear();
       this.persistentCache.clear();
@@ -1261,6 +1255,17 @@
       const source = this.normalizeText(text);
       const hit = (value, engine) => ({result:this.buildResult(value,engine,true)});
       if (!source || !this.settings.enabled) return hit(null,null);
+      if (lang === "en" && options.region === "views") {
+        const count = source.match(/^([\d.]+)([万亿]?)(?:次播放|播放|观看)$/);
+        if (count) {
+          const n=Number(count[1])*({"":1,"万":1e4,"亿":1e8})[count[2]];
+          if(Number.isFinite(n))return hit(new Intl.NumberFormat("en",{notation:"compact",maximumSignificantDigits:3}).format(n)+(n===1?" view":" views"),"dict");
+        }
+      }
+      if (lang === "en" && options.region === "episodes") {
+        const episode = source.match(/^(全|更新至第?)(\d+)集$/);
+        if (episode) return hit(episode[1] === "全" ? episode[2]+(episode[2]==="1"?" episode":" episodes") : "Up to Ep. "+episode[2],"dict");
+      }
       const fixed=ROOT.Regions.groups.interface.includes(options.region) && !["ads","tab","creatorPages"].includes(options.region);
       if(fixed){
         if(options.region==="playerMenu" && lang==="en"){
@@ -1268,6 +1273,10 @@
           if(label)return hit(label,"dict");
         }
         if(options.region==="categories" && lang==="en"){
+          const pages=source.match(/^共\s*(\d+)\s*页\s*[/／]\s*(\d+)\s*个[，,]\s*跳至$/);
+          if(pages)return hit(pages[2]+" results · "+pages[1]+" pages · Go to","dict");
+          const decade=source.match(/^(\d{4})年代$/);
+          if(decade)return hit(decade[1]+"s","dict");
           const label=({
             "更多":"More","全部分区":"All categories","全部频道":"All channels","分区":"Categories","番剧":"Anime",
             "国创":"Donghua","动画":"Animation","漫画":"Comics","纪录片":"Docs","电影":"Movies","电视剧":"TV",
@@ -1303,6 +1312,10 @@
       const item = ROOT.Terms.prepare(source, glossary, options.region === "mention");
       if (item.local) return hit(item.local,"local");
       if (!item.values.length) {
+        if (lang === "en" && !options.skipDictionary && ["home","related","video","search","collectionTitle"].includes(options.region)
+            && typeof enMediaTitles !== "undefined" && Object.hasOwn(enMediaTitles,source)) {
+          return hit(enMediaTitles[source],"dict");
+        }
         const local = this.localAnswer(source,lang,options.area);
         if (local) return hit(local,"local");
         const prose = ROOT.Regions.groups.content.includes(options.region) || ["inputPreview","suggestions"].includes(options.region) || options.area === "captions" || options.area === "comments" ||
@@ -1321,6 +1334,9 @@
       const keyFor = name => this.buildKey(name,src+(item.values.length?"-protected":""),lang,cacheSource);
       if (!["inputPreview","selection"].includes(options.area)) {
         const choices = (options.engine || this.settings.engine) === "auto" ? chain : chain.slice(0,1);
+        // Only reuse a fallback actually used for this manual choice, not an unrelated Auto result.
+        const previous = !options.engineOnly && this.fallbackSources?.get(keyFor(chain[0]));
+        if (previous && chain.includes(previous) && !choices.includes(previous)) choices.push(previous);
         for (const engine of choices) {
           const cached = this.lookupCache(keyFor(engine));
           if (cached !== undefined) return hit(cached === NEGATIVE_CACHE_SENTINEL ? null : cached, engine);
@@ -1406,6 +1422,10 @@
         const onResult = (item,value,name) => {
           if (!valid()) return;
           if (!["inputPreview","selection"].includes(options.area)) this.storeCache(item.keyFor(name),value,undefined,{area:options.area,sessionOnly:item.values.length>0});
+          if (settings.cache.enabled && !auto && name !== primary && !["inputPreview","selection"].includes(options.area)) {
+            this.fallbackSources.set(item.keyFor(primary),name);
+            if (this.fallbackSources.size > 512) this.fallbackSources.delete(this.fallbackSources.keys().next().value);
+          }
           this.failureBackoff.delete(item.id);
           item.deferred.resolve(this.buildResult(value,name,false));
         };

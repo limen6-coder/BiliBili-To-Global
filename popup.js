@@ -67,7 +67,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     properNounsToggle: document.getElementById("properNounsToggle"),
   };
 
-  const localVersion = chrome?.runtime?.getManifest?.().version_name || "2.4.4 RC5";
+  const localVersion = chrome?.runtime?.getManifest?.().version_name || "2.4.5 RC6";
   let latestVersionTag = "";
   let lastCacheBytes = 0;
   els.appVersion.textContent = `v${localVersion}`;

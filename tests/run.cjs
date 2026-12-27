@@ -135,6 +135,16 @@ async function engines(){
  const warm=await tm.translateMany(['点击三连'],one);
  assert.equal(warm[0].translation,"Click Triple");assert.equal(warm[0].fromCache,true);
  assert.equal(calls.length,warmBefore+1);
+ const manualFallback={...opts,engine:'microsoft'};
+ const beforeFallback=calls.length;
+ const firstFallback=await tm.translateMany(['测试标题二'],manualFallback);
+ assert.equal(firstFallback[0].engine,'google');
+ assert.equal(calls.length,beforeFallback+2);
+ const repeated=await tm.translateMany(['测试标题二'],manualFallback);
+ assert.equal(repeated[0].fromCache,true);
+ assert.equal(repeated[0].engine,'google');
+ assert.equal(calls.length,beforeFallback+2);
+ console.log("PASS repeated manual fallback avoids both network calls");
  tm.settings.cache.enabled=false;
  let count=0;
  const google=new r.GoogleEngine();

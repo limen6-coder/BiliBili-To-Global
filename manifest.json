@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "BiliBili To Global · 2.4.4 RC5",
-  "version": "2.4.4",
+  "name": "BiliBili To Global v2.4.5 RC6 — Translation Coverage & Quality",
+  "version": "2.4.5",
   "description": "Translate BiliBili content to multiple languages including English, French, Russian and more.",
   "author": "limen6-coder (based on LazyScar’s BiliBili To English)",
   "homepage_url": "https://github.com/limen6-coder/BiliBili-To-Global",
@@ -111,5 +111,5 @@
       "world": "MAIN"
     }
   ],
-  "version_name": "2.4.4 RC5"
+  "version_name": "2.4.5 RC6"
 }

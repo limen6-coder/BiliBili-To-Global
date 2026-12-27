@@ -33,11 +33,11 @@ Save your choices as a named preset to switch between study and everyday browsin
 
 ## What to expect
 
-Version **2.4.4 RC5** is a preview. Comments can only be translated once Bilibili loads them. Text in images, subtitles embedded in the video picture and some on-screen comments are out of reach. Live playback, dynamic menus and paid services still need real-world testing.
+Version **2.4.5 RC6** is a preview. Comments can only be translated once Bilibili loads them. Text in images, subtitles embedded in the video picture and some on-screen comments are out of reach. Live playback, dynamic menus and paid services still need real-world testing.
 
 ## Privacy and costs
 
-Text you translate may go to external providers. Auto may retry with another provider, including a paid service you’ve configured. Input preview is off by default. If enabled, it may send drafts before you submit them. Optional name lookup queries Wikidata. Keys and dictionaries are stored locally. Keep keys and private logs out of issue reports.
+Text you translate may go to external providers. Auto only uses providers that require no API key. Manually selected paid services and optional Youdao tests may incur charges. Input preview is off by default. If enabled, it may send drafts before you submit them. Optional name lookup queries Wikidata. Keys and dictionaries are stored locally. Keep keys and private logs out of issue reports.
 
 Maintained independently by limen6-coder, based on [LazyScar’s BiliBili To English](https://github.com/LazyScar/BiliBili-To-English).
 
@@ -49,9 +49,16 @@ Run these offline tests with Node.js 20 or newer.
 node tests/run.cjs
 node tests/rc4.cjs
 node tests/rc5.cjs
+node tests/rc6.cjs
 ```
 
 See [contribution notes](CONTRIBUTING.md). The Firefox build script is experimental.
+
+To check saved Bilibili catalogs locally, pass the directory containing SingleFile HTML snapshots to the extractor. It reads text and structural hints without executing page scripts. The Node test uses a lightweight selector model and does not measure rendering or live network results.
+
+```sh
+python3 tests/pages.py "/path/to/snapshots" | node tests/rc6.cjs /dev/stdin
+```
 
 ## License
 

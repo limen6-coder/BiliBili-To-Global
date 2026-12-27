@@ -14,6 +14,7 @@
   const AREA_PRIORITY = ["comments", "danmaku", "dynamic", "page"];
   const policy = ROOT.RegionPolicy;
   const regions = ROOT.Regions;
+  const captionLines="[role=caption],.bpx-player-subtitle-item-text,.bpx-player-subtitle-main,.bpx-player-subtitle-line,.bpx-player-subtitle-content,.bili-subtitle-x-subtitle-panel-text,.bilibili-player-video-subtitle-item-text,.bpx-player-subtitle-item";
   const CREATOR_PRIORITY_SELECTORS = [
     ".data-card-name",
     ".data-card-name .name",
@@ -382,9 +383,10 @@
       const box=document.createElement("div");
       box.dataset.bteOwned="1";box.className="bte-preview";box.textContent=text;
       (document.fullscreenElement||document.body).appendChild(box);
+      if(side)return box;
       const r=el.getBoundingClientRect();
-      box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-4,side?r.right+5:r.left))+"px";
-      box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-4,side?r.top:r.top-box.offsetHeight-6))+"px";
+      box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-4,r.left))+"px";
+      box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-4,r.top-box.offsetHeight-6))+"px";
       return box;
     }
 
@@ -401,7 +403,7 @@
         cancel();
         const el=event.composedPath()[0];
         if(!event.isTrusted||event.isComposing||!el?.matches||event.composedPath().some(n=>n.matches?.(OWNED_SELECTOR)))return;
-        if(!el.matches("input.nav-search-input,input.search-input,input[type=search],input.bpx-player-dm-input,textarea.reply-box-textarea,.reply-box-warp [contenteditable=true],.reply-box textarea,bili-comment-box textarea,[contenteditable=true]"))return;
+        if(!el.matches("input.nav-search-input,input.search-input,input.search-input-el,input[type=search],input.bpx-player-dm-input,textarea.reply-box-textarea,.reply-box-warp [contenteditable=true],.reply-box textarea,bili-comment-box textarea,[contenteditable=true]"))return;
         if(el.isContentEditable && !el.closest(".reply-box,.reply-box-warp,.comment-input") && !el.getRootNode().host?.matches("bili-comment-box,bili-comment-rich-textarea,bili-comment-textarea"))return;
         if(el.matches("input") && !["search","text"].includes(el.type) || /pass|secret|otp|credit|card|token|email|tel/i.test([el.name,el.id,el.autocomplete].join(" ")))return;
         const read=()=>String(el.value??el.innerText??"").trim();
@@ -423,14 +425,16 @@
     }
     cleanSuggestions(){
       this.suggestions?.forEach((entry,el)=>{
-        if(!el.isConnected||el.textContent.trim()!==entry.text||!el.getClientRects().length){
+        const r=el.getBoundingClientRect();
+        if(!el.isConnected||el.textContent.trim()!==entry.text||!el.getClientRects().length||
+           (entry.box && (Math.abs(parseFloat(entry.box.style.top)-r.top)>1 || Math.abs(parseFloat(entry.box.style.left)-r.left)>1))){
           this.suggestions.delete(el);entry.box?.remove();
         }
       });
     }
     activeSearch() {
       const field=document.activeElement;
-      return !!(field?.matches?.("input.nav-search-input,input.search-input,input[type=search],.bili-header input[type=text],.search-input input") && field.value.trim());
+      return !!(field?.matches?.("input.nav-search-input,input.search-input,input.search-input-el,input[type=search],.bili-header input[type=text],.search-input input") && field.value.trim());
     }
     previewSuggestion(el){
       if(!this.activeSearch() || this.settings.regions.suggestions!=="translated" || el.closest(".trending-item,.histories,.search-history-item,.trending,.hot-search"))return;
@@ -452,11 +456,77 @@
       setTimeout(async()=>{
         if(!valid())return;
         const [out]=await this.translationManager.translateMany([text],{area:"page",region:"suggestions",targetLanguage:this.targetLocale(),valid}).catch(()=>[]);
-        if(valid()&&out?.translation)entry.box=this.previewBox(row,out.translation,true);
+        if(valid()&&out?.translation){
+          // Keep the native query and click target intact. Clip each overlay to
+          // its own row instead of stacking floating cards beside the list.
+          const r=row.getBoundingClientRect();
+          if(r.width<24 || r.height<12 || r.top<0 || r.bottom>innerHeight)return;
+          let bg=row, color;
+          while(bg){
+            color=getComputedStyle(bg).backgroundColor;
+            if(color && !["transparent","rgba(0, 0, 0, 0)"].includes(color))break;
+            bg=bg.parentElement;
+          }
+          const style=getComputedStyle(row);
+          const box=entry.box=this.previewBox(row,out.translation,true);
+          Object.assign(box.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",
+            height:r.height+"px",maxWidth:"none",boxSizing:"border-box",borderRadius:"0",
+            background:bg?color:"Canvas",color:style.color,font:style.font,
+            lineHeight:r.height+"px",padding:"0 "+style.paddingRight+" 0 "+style.paddingLeft,
+            whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"});
+        }
       },160);
     }
 
+    // A subtitle can be pointer-transparent. Hit-test only inside the player
+    // and never change its pointer events or intercept playback clicks.
+    bindCaptionHover(active) {
+      this.captionHooks?.abort();
+      this.captionHooks=null;
+      this.captionTarget=null;
+      if(!active)return;
+      const hooks=this.captionHooks=new AbortController();
+      let last=-Infinity;
+      document.addEventListener("pointermove",e=>{
+        if(e.timeStamp-last<50)return;
+        last=e.timeStamp;
+        const player=e.target?.closest?.("#bilibili-player,.bpx-player-container,.bpx-player-video-area,.bilibili-player");
+        const target=(player && [...player.querySelectorAll(captionLines)].find(line=>{
+          const r=line.getBoundingClientRect();
+          return r.width && r.height && e.clientX>=r.left && e.clientX<=r.right &&
+            e.clientY>=r.top && e.clientY<=r.bottom && line.textContent.trim();
+        })) || null;
+        if(target===this.captionTarget)return;
+        if(this.captionTarget)this.hideHoverTip();
+        this.captionTarget=target;
+        if(target && this.hoverTipFor!==target)this.queueHover({target});
+      },{capture:true,passive:true,signal:hooks.signal});
+    }
+
+    async hoverCaption(el) {
+      const text=el.textContent.trim(), ticket=this.hoverTicket;
+      const mode=this.settings.regions.captions;
+      if(!text || !["hover","compare"].includes(mode))return;
+      const valid=()=>el.isConnected && this.canRun() && ticket===this.hoverTicket &&
+        this.settings.regions.captions===mode && el.textContent.trim()===text;
+      let value;
+      if(mode==="compare")value=ROOT.captionOriginalFor?.(el);
+      else {
+        const [out]=await this.translationManager.translateMany([text],{
+          area:"captions",region:"captions",targetLanguage:this.targetLocale(),priority:30,valid
+        }).catch(()=>[]);
+        value=out?.translation;
+      }
+      if(!value || !valid())return;
+      this.showHoverTip(el,value);
+      const observer=this.captionObserver=new MutationObserver(()=>{
+        if(!valid())this.hideHoverTip();
+      });
+      observer.observe(el.parentElement||el,{subtree:true,childList:true,characterData:true});
+    }
+
     syncHoverBinding() {
+      this.bindCaptionHover(["hover","compare"].includes(this.settings.regions.captions));
       this.selection.bind(this.settings.selectionEnabled);
       this.bindInput(this.settings.regions.inputPreview==="translated");
       const want = Object.values(this.settings.regions).includes("both") || Object.values(this.settings.regions).includes("compare") || Object.values(this.settings.regions).includes("hover");
@@ -547,6 +617,8 @@
       if (!this.canRun()) return;
       let el = event.composedPath?.()[0] || event.target;
       if(!el?.closest || this.elementTraits(el).owned)return;
+      const line=el.closest(captionLines);
+      if(line && ["hover","compare"].includes(this.settings.regions.captions))return this.hoverCaption(line);
       const section=this.elementTraits(el).region;
       if(["comments","replies"].includes(section) && ["hover","compare"].includes(this.settings.regions[section])){
         if(this.shouldSkipElement(el))return;
@@ -644,6 +716,7 @@
       }
       const tip = this.hoverTip;
       const title=el.closest("[title]");
+      if(this.nativeTitle && this.nativeTitle[0]!==title)this.restoreNativeTitle();
       if(title?.title && !this.nativeTitle){
         this.nativeTitle=[title,title.title];
         title.setAttribute("title","");
@@ -663,15 +736,22 @@
         ? above : Math.max(6,Math.min(rect.bottom+6,innerHeight-tip.offsetHeight-6)))+"px";
     }
 
+    restoreNativeTitle() {
+      if(!this.nativeTitle)return;
+      const [el,title]=this.nativeTitle;
+      this.nativeTitle=null;
+      if(el.getAttribute("title")==="")el.title=title;
+    }
+
     hideHoverTip(event) {
       clearTimeout(this.leaveTimer);
       if(event?.type==="mouseout" && this.hoverTipFor && ["username","uploader"].includes(this.regionFor(this.hoverTipFor,"")) && event.relatedTarget){
         this.leaveTimer=setTimeout(()=>this.hideHoverTip(),450);return;
       }
-      if(this.nativeTitle){
-        const [el,title]=this.nativeTitle;this.nativeTitle=null;
-        if(el.getAttribute("title")==="")el.title=title;
-      }
+      this.restoreNativeTitle();
+      this.captionObserver?.disconnect();
+      this.captionObserver=null;
+      this.captionTarget=null;
       this.lastOver=null;
       this.hoverTicket++;
       clearTimeout(this.hoverTimer);
@@ -698,6 +778,7 @@
       this.clearSuggestions();
       this.selection.bind(false);
       this.bindInput(false);
+      this.bindCaptionHover(false);
       this.revision++;
       this.hideHoverTip();
       this.observers.forEach((observer,root) => {this.shadowHover(root,false);observer.disconnect();});

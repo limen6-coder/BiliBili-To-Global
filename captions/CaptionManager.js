@@ -1749,7 +1749,9 @@
       if (!tm || typeof tm.resolveEngineChain !== "function" || !tm.settings) return null;
       try {
         const chain = tm.resolveEngineChain(tm.settings, {});
-        return chain.length > 1 ? chain[1] : null;
+        const free = name => ["google","yandex","microsoft"].includes(name) &&
+          !(name === "microsoft" && tm.settings.microsoft?.useAzure && tm.settings.microsoft.apiKey?.trim());
+        return free(chain[0]) && free(chain[1]) ? chain[1] : null;
       } catch (_error) {
         return null;
       }
@@ -1769,7 +1771,7 @@
         timer = setTimeout(resolve, this.hedgeDelayMs());
       }).then(() => {
         const missing = lines.filter((line) => !payload.map.has(line));
-        if (!missing.length || this.currentVideoCacheKey !== cacheKey) return;
+        if (!missing.length || this.currentVideoCacheKey !== cacheKey || this.hedgeEngineName() !== hedgeEngine) return;
         this.hedgesSent = (this.hedgesSent || 0) + 1;
         return this.translateCaptionUnits(cacheKey, payload, missing, priority, hedgeEngine);
       });
