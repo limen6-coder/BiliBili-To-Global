@@ -102,12 +102,12 @@
       if (el.closest(".carousel-item,.bulletin-board a")) return "article";
       return;
     }
-    if (!/^\/(movie|tv|documentary|variety|guochuang|anime|cinema)(?:\/index)?\/?$/.test(location.pathname)) return;
+    if (!/^\/(movie|tv|documentary|variety|guochuang|anime|cinema)(?:\/index(?:\.html)?)?\/?$/.test(location.pathname)) return;
     if (el.matches(".sub-m,.filter-item,.filter-name,.filter-title") ||
         el.closest(".header-c,.sort-item,.pagelistbox,.bangumi-index-crumb,[class*='_index-v4-pill_'],[class*='_section-heading_']")) return "categories";
     if (el.matches(".shadow") && el.closest(".bangumi-item")) return "views";
     if (el.matches(".pub-info")) return "episodes";
-    if (el.matches(".desc,[class*='_card-subtitle_']")) return "description";
+    if (el.closest(".desc,.media-desc,.bili-video-card__info--desc,[class*='_card-subtitle_']")) return "description";
     if (el.matches(".bangumi-title,[class*='_card-title_']") ||
         (el.matches(".title") && el.closest("a,.side-item,.promotion-c,.hover-c"))) return "home";
   }

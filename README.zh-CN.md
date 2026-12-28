@@ -6,6 +6,8 @@
 
 支持 Chrome 和 Edge，可选英语等 10 种目标语言。默认保留 UP 主名、用户名、日期和播放器按钮，第一次使用无需申请翻译密钥。
 
+![B 站首页实拍，封面下方显示英文标题（RC5）](docs/images/home.png)
+
 ## 装好就能用
 
 1. [下载插件 ZIP](https://github.com/limen6-coder/BiliBili-To-Global/archive/refs/heads/main.zip)，解压到一个长期保留的文件夹。有旧版请先停用。

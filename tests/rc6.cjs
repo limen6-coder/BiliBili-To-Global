@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const c={console,location:{},setTimeout,clearTimeout,URL,document:{}};
+const c={Node:{TEXT_NODE:3,ELEMENT_NODE:1},console,location:{},setTimeout,clearTimeout,URL,document:{}};
 c.window=c;vm.createContext(c);
 for(const f of ['settings/Regions','languages/en','translation/Terms','dom/RegionPolicy','dom/DomTranslator','translation/TranslationManager','captions/CaptionManager'])
  vm.runInContext(fs.readFileSync(__dirname+'/../'+f+'.js','utf8'),c);
@@ -12,7 +12,7 @@ function element(stack){
 const lookup=(region,text)=>T.prototype.lookupText.call({settings:{enabled:true,targetLanguage:'en'},normalizeText:x=>x,getDictionaryTranslation:x=>c.enDictionary[x],buildResult:x=>x,termCache:new Map()},text,{region},[]).result;
 if(process.argv[2]){
  const data=fs.readFileSync(process.argv[2]==='/dev/stdin'?0:process.argv[2],'utf8').trim().split('\n').map(JSON.parse);
- let count=0,animated=0,filters=new Set(),missing=new Set();
+ let count=0,synopses=0,animated=0,filters=new Set(),missing=new Set();
  for(const [url,rows] of data){
   c.location=new URL('https://'+url);
   let n=0;
@@ -31,6 +31,7 @@ if(process.argv[2]){
    const base=stack.reduce((key,_,i)=>p.classify(element(stack.slice(0,i+1)),key),p.fallback());
    const actual=p.refine(base,text,null,el);
    assert.equal(actual,want,url+' '+k+' '+text);
+   if(k==='desc' && c.location.pathname==='/movie/'){checkSynopsis(stack,text);synopses++;}
    if(want==='views'||want==='episodes')assert(lookup(actual,text),text);
    if(want==='categories'){
     filters.add(text);
@@ -40,11 +41,12 @@ if(process.argv[2]){
   }
   assert(n>0,url);count+=n;
  }
- console.log({pages:data.length,count,animated,filters:filters.size,missing:[...missing].join(' ')});
+ console.log({pages:data.length,synopses,count,animated,filters:filters.size,missing:[...missing].join(' ')});
  if(!process.env.CLASSIFY_ONLY)assert.equal(missing.size,0);
 }
 
 c.location=new URL('https://www.bilibili.com/movie/');
+checkSynopsis([['div','hot-item',''],['div','desc',''],['span','','']],'没有魔法天赋又如何');
 for(const key of ['comments','username','ads','uploader','captions'])assert.equal(p.refine(key,'记录',null,element([['div','desc','']])),key);
 c.location=new URL('https://www.bilibili.com/video/BV1');
 assert.equal(p.refine('other','记录',null,element([['div','desc','']])),'other');
@@ -97,3 +99,24 @@ async function interactions(){
  console.log('PASS caption hover, stale line, native title, search guards and row positioning');
 }
 interactions().catch(error=>{console.error(error);process.exitCode=1});
+
+// Replay the saved text through the real region, mode and job scheduling code.
+function checkSynopsis(stack,source) {
+ const card={nodeType:1}, el=element(stack),closest=el.closest;
+ el.closest=s=>s.startsWith('.hot-item,') && closest(s) ? card : closest(s);
+ const node={nodeValue:source,nodeType:3,isConnected:true,parentElement:el};
+ const base=stack.reduce((key,_,i)=>p.classify(element(stack.slice(0,i+1)),key),p.fallback());
+ let visible=false,observed;
+ const x=Object.assign(Object.create(D.prototype),{
+   settings:{regions:{description:'translated'},targetLanguage:'en'},
+   canRun:()=>true,shouldSkipElement:()=>false,elementTraits:()=>({region:base}),
+   spacingNodes:new Set(),inlineOwners:new Map(),textState:new Map(),isCreatorRoute:()=>false,
+   localTime:()=>null,isStrictCreatorMode:()=>false,isTimeLikeText:()=>false,
+   translationManager:{peekCached:()=>({})},textJobs:[],notePageWork:()=>{},
+   lazyObserver:{},observeLazy:e=>observed=e,getPriorityBucket:e=>visible && e===card?2:0
+ });
+ x.processTextNode(node);assert.equal(observed,card,source);assert.equal(x.textJobs.length,0);
+ visible=true;x.settings.regions.description='original';x.processTextNode(node);assert.equal(x.textJobs.length,0);
+ x.settings.regions.description='translated';x.processTextNode(node);
+ assert.equal(x.textJobs[0]?.source,source);assert.equal(x.textJobs[0].region,'description');
+}

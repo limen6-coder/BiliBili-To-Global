@@ -53,6 +53,9 @@ async comments(){
   x.settings.regions[area]="compare";
   nodes.forEach(n=>{x.textState.set(n,{applied:true,region:area,original:n.nodeValue,injectedValue:"EN"});n.nodeValue="EN"});
   await x.hoverComment(root,area);assert.equal(shown,"今天天气好");
+  nodes.splice(1,0,...[" ","iPad os"," ","未译"].map(nodeValue=>({nodeValue,parentElement:root,isConnected:true})));
+  await x.hoverComment(root,area);assert.equal(shown,"今天 iPad os 未译天气好");
+  x.textState.clear();shown=null;await x.hoverComment(root,area);assert.equal(shown,null);
  }
  const listeners=new Set(),shadow={host:{},addEventListener:k=>listeners.add(k),removeEventListener:k=>listeners.delete(k)};
  d.shadowHover(shadow,true);assert(listeners.has("mouseover"));d.shadowHover(shadow,false);assert.equal(listeners.size,0);

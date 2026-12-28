@@ -566,23 +566,26 @@
       const tree=root.shadowRoot || root;
       const walker=document.createTreeWalker(tree,NodeFilter.SHOW_TEXT);
       const mode=this.settings.regions[area],parts=[],seen=new Set(),snapshot=[];
+      let translated=false;
       for(let i=0;i<256;i++){
         const node=walker.nextNode();if(!node)break;
         const parent=node.parentElement;
-        if(!parent || this.shouldSkipElement(parent) || this.elementTraits(parent).region!==area)continue;
+        if(!parent || this.spacingNodes?.has(node) || this.shouldSkipElement(parent) || this.elementTraits(parent).region!==area)continue;
         const head=this.inlineOwners.get(node)||node;
         const state=this.textState.get(head);
         snapshot.push([node,node.nodeValue]);
         if(seen.has(head))continue;
         seen.add(head);
         if(mode==="compare"){
-          if(state?.applied && state.region===area && head.nodeValue===state.injectedValue)
-            parts.push(state.bundle?.source || state.original);
+          if(state?.applied && state.region===area && head.nodeValue===state.injectedValue){
+            translated=true;
+            parts.push(state.bundle?.parts.map(p=>p.raw).join("") ?? state.original);
+          }else parts.push(node.nodeValue);
         }else parts.push(node.nodeValue);
       }
       const source=parts.join("").trim();
       if(!source)return;
-      if(mode==="compare")return this.showHoverTip(root,source);
+      if(mode==="compare")return translated && this.showHoverTip(root,source);
       if(this.shouldSkipText(source,root))return;
       const ticket=this.hoverTicket;
       const valid=()=>this.canRun() && ticket===this.hoverTicket && root.isConnected &&
@@ -1611,9 +1614,18 @@
       }
 
       // Danmaku only exist while on screen; measuring each one would force a layout per line.
-      const priority = area === "danmaku" ? this.danmakuPriority(el) : this.getPriorityBucket(bundle?.root || el);
+      let target = bundle?.root || el;
+      let priority = area === "danmaku" ? this.danmakuPriority(el) : this.getPriorityBucket(target);
+      // A synopsis can stay collapsed even while its movie card is visible.
+      if (!priority && key === "description") {
+        const card = el.closest(".hot-item,.promotion-c,.side-item,.hover-c,.bangumi-item,.bili-video-card");
+        if (card) {
+          target = card;
+          priority = this.getPriorityBucket(card);
+        }
+      }
       if (priority <= 0 && this.lazyObserver) {
-        this.observeLazy(bundle?.root || node.parentElement);
+        this.observeLazy(target);
         state.inflightSig = "";
         return;
       }

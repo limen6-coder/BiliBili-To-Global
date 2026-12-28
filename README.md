@@ -6,6 +6,8 @@
 
 By default, the extension translates content such as titles, comments and replies into English. Creator names, dates and player controls stay as they are. **No API key required to get started.**
 
+![Translated video titles on Bilibili (RC5)](docs/images/home.png)
+
 ## Get started in Chrome or Edge
 
 1. [Download the ZIP](https://github.com/limen6-coder/BiliBili-To-Global/archive/refs/heads/main.zip) and extract it to a folder you’ll keep. Disable any older copy of the extension.
